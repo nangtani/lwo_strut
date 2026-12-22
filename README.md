@@ -124,7 +124,7 @@ How much of this is also copied to the surface depends on the format:
 
 ### Images
 
-The paths in a file are the ones from the computer that it was saved on. `resolve_clips()` looks for files with the same name, in any case, in the folder of the object and the folders below it. `x.ch.search_paths` adds more folders, relative to the object. LightWave projects often have `Images` next to `Objects`, for these use `[".."]`.
+The paths in a file are the ones from the computer that it was saved on. `resolve_clips()` uses the image at that path if there is one, a relative path can start at any of the folders that are searched. Otherwise it looks for files with the same name, in any case, in the folder of the object and the folders below it. `x.ch.search_paths` adds more folders, relative to the object. LightWave projects often have `Images` next to `Objects`, for these use `[".."]`.
 
 ```python
 z = lwoObject("tests/basic/src/LWO2/box/box6.lwo")
