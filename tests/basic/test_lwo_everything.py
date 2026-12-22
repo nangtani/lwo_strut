@@ -5,6 +5,7 @@ import struct
 
 import pytest
 
+from lwo_strut.lwoBase import _obj_surf
 from lwo_strut.lwoChunk import ANON, LWO3Block, LWOBlock, read_file_chunks, read_string
 from tests.basic.test_lwo_chunks import block, form, layer, read, write_lwo
 
@@ -181,6 +182,28 @@ def test_surface_values(tmp_path):
     assert surf.line == (1, 2.0, None, None, None)  # Without a color
     assert surf.vcol == (1, "RGB ", "Paint")
     assert surf.envelopes == {"COLR": 7, "GLOW": (0, 8)}
+
+
+def test_missing_values_keep_the_default(tmp_path):
+    default = _obj_surf()
+    x = read_lwo2(
+        tmp_path,
+        surface(
+            sub(b"COLR", "f", 0.25),
+            sub(b"DIFF"),
+            sub(b"SMAN"),
+        ),
+    )
+    surf = x.surfs["a"]
+    assert surf.colr == (0.25, *default.colr[1:])
+    assert (surf.diff, surf.angle) == (default.diff, default.angle)
+
+    blocks = [block(b"COLR", struct.pack(">f", 0.25)), block(b"DIFF", b"")]
+    data = form(b"SURF", block(ANON, b"a\0\0\0"), *blocks)
+    x = read(write_lwo(tmp_path / "y.lwo", b"LWO3", data))
+    surf = x.surfs["a"]
+    assert surf.colr == (0.25, *default.colr[1:])
+    assert surf.diff == default.diff
 
 
 def test_node_parameters(tmp_path):
