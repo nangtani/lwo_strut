@@ -23,7 +23,7 @@ class LwoFile:
             elem = edit_infile.split("/")
             for i in range(len(elem)):
                 self.zpath = "/".join(elem[0:i])
-                self.zfile = "/".join(elem[0:i + 1]) + ".zip"
+                self.zfile = "/".join(elem[0 : i + 1]) + ".zip"
                 x.append(self.zfile)
                 if os.path.exists(self.zfile):
                     print(f"ZIP file found {self.zfile}")
@@ -47,7 +47,7 @@ class LwoFile:
         head, tail = os.path.split(os.path.realpath(self.picklefile))
         pathlib.Path(head).mkdir(parents=True, exist_ok=True)
 
-        if not os.path.isfile(self.picklefile) or  self.create_pickle:
+        if not os.path.isfile(self.picklefile) or self.create_pickle:
             with open(self.picklefile, "wb") as f:
                 pickle.dump(x, f, pickle.HIGHEST_PROTOCOL)
 
@@ -68,13 +68,16 @@ class LwoFile:
         if full:
             for k in self.pickle:
                 if not len(self.pickle[k]) == len(x[k]):
-                    raise Exception(f"Number of {k} not matching:\n{len(self.pickle[k])}\n{len(x[k])}")
+                    raise Exception(
+                        f"Number of {k} not matching:\n{len(self.pickle[k])}\n{len(x[k])}"
+                    )
                 if not self.pickle[k] == x[k]:
                     for j in self.pickle[k]:
                         if not self.pickle[k][j] == x[k][j]:
-                            raise Exception(f"{k} not matching:\n\t{j}\n\t\t{self.pickle[k][j]}\n\t\t{x[k][j]}")
-                    #raise Exception(f"{k} not matching:\n{self.pickle[k]}\n{x[k]}")
+                            raise Exception(
+                                f"{k} not matching:\n\t{j}\n\t\t{self.pickle[k][j]}\n\t\t{x[k][j]}"
+                            )
+                    # raise Exception(f"{k} not matching:\n{self.pickle[k]}\n{x[k]}")
 
         return self.pickle == x
-        #return True
-
+        # return True

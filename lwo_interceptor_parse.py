@@ -32,7 +32,7 @@ def main():
 
     print(y == b)
 
-    #print(x)
+    # print(x)
 
 
 if __name__ == "__main__":

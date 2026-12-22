@@ -36,6 +36,7 @@ class chd:
         self.images = {}
         self.cancel_search = False
 
+
 class lwoObject:
 
     def __init__(self, filename, loglevel=logging.INFO):
@@ -101,7 +102,6 @@ class lwoObject:
     def raw(self):
         return self.lwo.raw
 
-
     def __eq__(self, x):
         __slots__ = (
             "layers",
@@ -126,7 +126,6 @@ class lwoObject:
         self.lwo = LWODetect(self.filename, self.loglevel)
         self.lwo.ch = self.ch
         self.lwo.read_lwo()
-
 
     @property
     def elements(self):
@@ -167,7 +166,7 @@ class lwoObject:
             clip = self.clips[c_id]
             # LW is windows tools, so windows path need to be replaced
             # under linux, and treated the sameunder windows
-            imagefile = os.path.basename(clip.replace('\\', os.sep))
+            imagefile = os.path.basename(clip.replace("\\", os.sep))
             ifile = None
             for f in files:
                 if imagefile.lower() == os.path.basename(f).lower():
@@ -187,7 +186,7 @@ class lwoObject:
         for c_id in self.clips:
             if None is self.ch.images[c_id] and not self.ch.cancel_search:
                 raise lwoNoImageFoundException(
-                    f"Can't find filepath for image: \"{self.clips[c_id]}\""
+                    f'Can\'t find filepath for image: "{self.clips[c_id]}"'
                 )
         self.resolved_images = True
 

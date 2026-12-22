@@ -237,7 +237,7 @@ class LWO2(LWOBase):
             new_layr.name = f"Layer {new_layr.index + 1}"
 
         if len(self.bytes) == self.offset + 2:
-            (new_layr.parent_index, ) = self.unpack(">h")
+            (new_layr.parent_index,) = self.unpack(">h")
 
         self.layers.append(new_layr)
 
@@ -731,7 +731,9 @@ class LWO2(LWOBase):
             count = length // 6
             *values, flag = struct.unpack_from(f">{count}fH", data)
             if flag:
-                return tuple(values), struct.unpack_from(f">{count}H", data, 4 * count + 2)
+                return tuple(values), struct.unpack_from(
+                    f">{count}H", data, 4 * count + 2
+                )
         if 0 != length % 4:
             self.warning(f"Unknown layout of a node setting: {b.name}")
             return None

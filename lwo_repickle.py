@@ -32,13 +32,13 @@ def main():
 
         x = lwoObject(infile)
         x.ch.search_paths = ["../images"]
-        #x.ch.recursive = True
+        # x.ch.recursive = True
         x.absfilepath = False
         x.read()
         x.resolve_clips()
         x.validate_lwo()
 
-        #print(f.picklefile)
+        # print(f.picklefile)
         f.rm_pickle()
 
         f.setup_pickle(x.elements)
@@ -63,14 +63,14 @@ def main():
         x.resolve_clips()
         x.validate_lwo()
 
-        #print(f.picklefile)
+        # print(f.picklefile)
         f.rm_pickle()
 
         f.setup_pickle(x.elements)
 
         f.load_pickle()
 
-        #print(x == b)
+        # print(x == b)
     infiles = [
         "tests/bulk/ELC2.lwo",
         "tests/bulk/Violator.lwo",
@@ -87,13 +87,12 @@ def main():
         x.absfilepath = False
         x.read()
 
-        #print(f.picklefile)
+        # print(f.picklefile)
         f.rm_pickle()
 
         f.setup_pickle(x.elements)
 
         f.load_pickle()
-
 
     infile = "tests/basic/src/LWO2/box/box0.lwo"
     f = LwoFile(infile, create_pickle=True)

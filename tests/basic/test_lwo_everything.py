@@ -1,4 +1,5 @@
 """Everything in a file has to be read, or kept as raw data."""
+
 import glob
 import struct
 
@@ -141,8 +142,11 @@ def test_gradient_procedural_and_shader(tmp_path):
                 sub(b"VALU", "fff", 1, 2, 3),
                 sub(b"FUNC", b"Turbulence\0\0" + struct.pack(">If", 3, 0.5)),
             ),
-            sub(b"BLOK", sub(b"SHDR", b"\x90\0" + sub(b"ENAB", "H", 0))
-                + sub(b"FUNC", b"Fur\0data")),
+            sub(
+                b"BLOK",
+                sub(b"SHDR", b"\x90\0" + sub(b"ENAB", "H", 0))
+                + sub(b"FUNC", b"Fur\0data"),
+            ),
         ),
     )
     gradient, procedural, shader = x.surfs["a"].texture_blocks
@@ -182,8 +186,10 @@ def test_surface_values(tmp_path):
 def test_node_parameters(tmp_path):
     envelope = sub(b"ENVL", struct.pack(">H", 1) + sub(b"NAME", b"Alpha\0"))
     value = sub(b"VPVL", struct.pack(">fH", 0.5, 1) + envelope)
-    key = sub(b"CINP", "I", 0) + sub(b"CKNM", b"Key\0") + sub(
-        b"CKAL", sub(b"VPRM", struct.pack(">II", 3, 0) + value)
+    key = (
+        sub(b"CINP", "I", 0)
+        + sub(b"CKNM", b"Key\0")
+        + sub(b"CKAL", sub(b"VPRM", struct.pack(">II", 3, 0) + value))
     )
     data = sub(b"CKEY", key + sub(b"CINP", "I", 1)) + sub(b"CGEN", "f", 1.0)
     nodes = sub(
@@ -263,7 +269,12 @@ def test_clips_and_envelopes(tmp_path):
     sequence = struct.pack(">BBhHhh", 3, 1, 2, 0, 7, 9) + b"C:a/f.\0\0.png\0\0"
     x = read_lwo2(
         tmp_path,
-        clip(1, sub(b"STIL", b"C:a.png\0"), sub(b"BRIT", "fH", 0.5, 3), sub(b"NEGA", "H", 1)),
+        clip(
+            1,
+            sub(b"STIL", b"C:a.png\0"),
+            sub(b"BRIT", "fH", 0.5, 3),
+            sub(b"NEGA", "H", 1),
+        ),
         clip(2, sub(b"ISEQ", sequence), sub(b"TIME", "fff", 0, 2, 25)),
         clip(3, sub(b"XREF", b"\0\0\0\1copy\0\0")),
         clip(4, sub(b"STCC", struct.pack(">hh", 1, 5) + b"C:cycle.png\0")),
@@ -323,7 +334,11 @@ def test_vertex_maps_and_tags(tmp_path):
     assert y.vmap_params == [("RGBA", "c", 1, 6)]
     pick, weight = y.vmaps
     assert (pick.type, pick.name, pick.values) == ("PICK", "set", {0: (), 2: ()})
-    assert (weight.type, weight.per_pol, weight.values) == ("WGHT", True, {0: {1: (0.5,)}})
+    assert (weight.type, weight.per_pol, weight.values) == (
+        "WGHT",
+        True,
+        {0: {1: (0.5,)}},
+    )
     # A curve isn't one of the polygons, and nor is its surface.
     assert y.pols == [[2, 1, 0]]
     assert y.other_pols == {"CURV": [(0x0400, [0, 1])]}
@@ -388,7 +403,9 @@ def test_node_envelopes(tmp_path, caplog):
     """A setting has a flag, then an envelope index for each value."""
 
     def setting(data):
-        tag = form(b"NTAG", block(b"NNME", b"T (1)\0"), form(b"NDTA", parameter_block(data)))
+        tag = form(
+            b"NTAG", block(b"NNME", b"T (1)\0"), form(b"NDTA", parameter_block(data))
+        )
         nodes = form(b"NODS", form(b"NNDS", block(b"NSRV", b"Turbulence\0\0"), tag))
         surf = form(b"SURF", block(ANON, b"a\0\0\0"), nodes)
         x = read(write_lwo(tmp_path / "x.lwo", b"LWO3", surf))

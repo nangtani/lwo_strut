@@ -1,4 +1,5 @@
 """Finding the image files on disk."""
+
 import pytest
 
 from lwo_strut.lwoExceptions import lwoNoImageFoundException

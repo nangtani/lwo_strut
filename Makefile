@@ -8,6 +8,9 @@ pytest:
 	@export PYTHONPATH=`pwd`
 	@pytest
 
+format:
+	@black .
+
 lint:
 	@pyflakes .
 	@ruff check .

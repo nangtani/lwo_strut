@@ -16,6 +16,6 @@ def test_load_lwo_interceptor():
 
     y = x.elements
 
-    #f.setup_pickle(y)
+    # f.setup_pickle(y)
 
     assert f.test_pickle(y)

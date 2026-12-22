@@ -134,7 +134,7 @@ class _obj_layer(_lwo_base):
         self.edge_weights = {}
         self.surf_tags = {}
         self.has_subds = False
-        self.bbox = [(0, 0, 0),(0, 0, 0)]
+        self.bbox = [(0, 0, 0), (0, 0, 0)]
 
         self.flags = 0  # The lowest bit is set for a hidden layer
         # The alpha of RGBA maps, laid out in the same way as colmaps
@@ -398,6 +398,7 @@ class _surf_texture(_lwo_base):
         print(f"Image:          {self.image}")
         print()
 
+
 class _obj_nodeTag(_lwo_base):
 
     __slots__ = (
@@ -409,6 +410,7 @@ class _obj_nodeTag(_lwo_base):
         "comment",
         "placement",
     )
+
     def __init__(self):
         self.name = "Default"
         self.realname = "Default"
@@ -421,6 +423,7 @@ class _obj_nodeTag(_lwo_base):
     def __str__(self):
         return f"\n{self.name}\n{self.realname}\n{self.coords}\n{self.mode}\n{self.preview}\n{self.comment}\n{self.placement}"
 
+
 class _obj_nodeRoot(_lwo_base):
 
     __slots__ = (
@@ -428,6 +431,7 @@ class _obj_nodeRoot(_lwo_base):
         "zoom",
         "disabled",
     )
+
     def __init__(self):
         self.loc = (0, 0)
         self.zoom = 0.0
@@ -435,6 +439,7 @@ class _obj_nodeRoot(_lwo_base):
 
     def __str__(self):
         return f"\n{self.loc}\n{self.zoom}\n{self.disabled}"
+
 
 class _obj_nodeName(_lwo_base):
 
@@ -444,6 +449,7 @@ class _obj_nodeName(_lwo_base):
         "inputnodename",
         "inputoutputname",
     )
+
     def __init__(self):
         self.name = "Default"
         self.inputname = "Default"
@@ -452,6 +458,7 @@ class _obj_nodeName(_lwo_base):
 
     def __str__(self):
         return f"\n{self.name}\n{self.inputname}\n{self.inputnodename}\n{self.inputoutputname}"
+
 
 class _obj_nodeserver(_lwo_base):
     """One node, with the attributes that were read from it by name."""
@@ -478,6 +485,7 @@ class _obj_nodeserver(_lwo_base):
         self.gradient = None  # Keys of a Gradient node, a dict for each
         self.envelopes = {}
         self.raw = []  # Every block of the node, as it is in the file
+
 
 class _obj_node(_lwo_base):
     """The node network of a surface."""
@@ -516,6 +524,7 @@ class _obj_node(_lwo_base):
                 return self.find(c.inputnodename)
         return None
 
+
 class LWOBase:
     ch: Any  # The options of the lwoObject, it sets them before reading
 
@@ -543,7 +552,7 @@ class LWOBase:
         self.offset = 0
 
     def debug(self, msg):
-         self.l.debug(msg)
+        self.l.debug(msg)
 
     def info(self, msg):
         self.l.info(msg)
@@ -578,7 +587,7 @@ class LWOBase:
         """Read the layer's points."""
         self.info(f"    Reading Layer ({self.layers[-1].name }) Points")
         while self.offset < len(self.bytes):
-            #pnts = struct.unpack(">fff", self.bytes[offset : offset + 12])
+            # pnts = struct.unpack(">fff", self.bytes[offset : offset + 12])
             pnts = self.unpack(">fff")
             # Re-order the points so that the mesh has the right pitch,
             # the pivot already has the correct order.

@@ -84,7 +84,10 @@ class LWO3(LWO2):
         },
     }
     # The names above could have a different meaning in any other material.
-    OTHER: dict[str, tuple[str | None, str | None]] = {"Color": ("colr", "COLR"), "Normal": (None, "NORM")}
+    OTHER: dict[str, tuple[str | None, str | None]] = {
+        "Color": ("colr", "COLR"),
+        "Normal": (None, "NORM"),
+    }
     COLORS = ("colr", "lumi_colr")
 
     def __init__(self, *args, **kwargs):
@@ -140,9 +143,7 @@ class LWO3(LWO2):
                     node.values[name] = struct.unpack_from(fmt, b.data, offset)
             elif b"TXTR" == b.name:
                 node.textures[name] = [
-                    self.read_texture(blok, name)
-                    for blok in b
-                    if b"BLOK" == blok.name
+                    self.read_texture(blok, name) for blok in b if b"BLOK" == blok.name
                 ]
 
     def read_attributes(self, form, node):

@@ -27,6 +27,7 @@ def test_load_lwo_box0_fail():
 
     assert not f.test_pickle(y, full=False)
 
+
 def test_load_lwo_box3():
     infile = "tests/basic/src/LWO/box/box3-uv-layers.lwo"
     f = LwoFile(infile)
@@ -38,6 +39,7 @@ def test_load_lwo_box3():
 
     assert f.test_pickle(y)
 
+
 def test_load_lwo_box6():
     infile = "tests/basic/src/LWO2/box/box6-hidden.lwo"
     f = LwoFile(infile)
@@ -48,6 +50,7 @@ def test_load_lwo_box6():
     y = x.elements
 
     assert f.test_pickle(y)
+
 
 def test_bulk_lwo0():
     infiles = [
@@ -81,4 +84,3 @@ def test_bulk_lwo0():
         y = x.elements
 
         assert f.test_pickle(y)
-

@@ -14,6 +14,7 @@ Each entry is: block name -> (attribute, layout). The codes of a layout are:
 A layout with one value gives that value, otherwise it is a tuple. Older files
 can leave out the last values, these are None.
 """
+
 import struct
 
 from .lwoChunk import read_string

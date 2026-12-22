@@ -120,14 +120,19 @@ def test_unknown_surface_block(tmp_path):
     infile = write_lwo(
         tmp_path / "surf.lwo",
         b"LWO2",
-        block(b"SURF", b"a\0\0\0" + b"ZZZZ\0\2\0\0" + b"DIFF\0\6" + struct.pack(">fH", 0.5, 0)),
+        block(
+            b"SURF",
+            b"a\0\0\0" + b"ZZZZ\0\2\0\0" + b"DIFF\0\6" + struct.pack(">fH", 0.5, 0),
+        ),
     )
     assert read(infile).surfs["a"].diff == 0.5
 
 
 def material(server, *entries):
     """A surface with one material node, connected to the surface."""
-    tag = form(b"NTAG", block(b"NNME", b"Mat (1)\0"), form(b"NDTA", form(b"ADAT", *entries)))
+    tag = form(
+        b"NTAG", block(b"NNME", b"Mat (1)\0"), form(b"NDTA", form(b"ADAT", *entries))
+    )
     other = form(b"NTAG", block(b"NNME", b"Surface\0"), form(b"NDTA"))
     return form(
         b"SURF",
