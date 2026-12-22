@@ -512,7 +512,7 @@ class LWOBase:
         self.info(f"Importing LWO: {self.filename}")
         self.info(f"{self.file_type.decode('ascii')} Format")
 
-        for self.chunkname, self.bytes in read_file_chunks(self.f):
+        for self.chunkname, self.bytes in read_file_chunks(self.f, self.error):
             self.offset = 0
             self.mapping_tags()
         self.f.close()

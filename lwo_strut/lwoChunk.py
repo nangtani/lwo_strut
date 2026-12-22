@@ -5,9 +5,12 @@ import struct
 ANON = b"    "
 
 
-def read_file_chunks(f):
+def read_file_chunks(f, error=None):
     """
     Yield (name, data) for each top level chunk, from the current position.
+
+    If the file ends inside a chunk, error is called with a message, and what
+    there is of that chunk is still returned.
 
     This replaces the chunk module, which was removed in Python 3.13.
     """
@@ -17,6 +20,8 @@ def read_file_chunks(f):
             return
         name, length = struct.unpack(">4sL", header)
         data = f.read(length)
+        if len(data) < length and error is not None:
+            error(f"File is cut short: {name} has {len(data)} of {length} bytes")
         if length % 2 == 1:  # Chunks are padded to an even length.
             f.read(1)
         yield name, data

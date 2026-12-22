@@ -43,6 +43,19 @@ def test_file_chunks_padding():
     assert list(read_file_chunks(f)) == [(b"ODD ", b"abc"), (b"EVEN", b"defg")]
 
 
+def test_file_cut_short(tmp_path, caplog):
+    whole = open("tests/basic/src/LWO3/box/box0.lwo", "rb").read()
+    infile = tmp_path / "short.lwo"
+    infile.write_bytes(whole)
+    read(str(infile))
+    assert "cut short" not in caplog.text
+
+    infile.write_bytes(whole[:700])
+    x = read(str(infile))
+    assert "cut short" in caplog.text
+    assert len(x.layers[0].pnts) == 8
+
+
 def test_read_string():
     assert read_string(b"abc\0next") == ("abc", 4)
     assert read_string(b"ab\0\0next") == ("ab", 4)
