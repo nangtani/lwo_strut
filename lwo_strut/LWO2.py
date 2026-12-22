@@ -1,4 +1,39 @@
-from .lwoBase import LWOBase, _obj_layer, _obj_surf, _surf_texture, _surf_position
+import struct
+
+from .lwoBase import (
+    LWOBase,
+    _obj_clip,
+    _obj_envelope,
+    _obj_layer,
+    _obj_node,
+    _obj_nodeName,
+    _obj_nodeRoot,
+    _obj_nodeserver,
+    _obj_nodeTag,
+    _obj_surf,
+    _obj_vmap,
+    _surf_position,
+    _surf_texture,
+)
+from .lwoChunk import ANON, LWOBlock, read_string
+from .lwoFields import (
+    CLIP_FIELDS,
+    SURF_FIELDS,
+    TEXTURE_FIELDS,
+    decode,
+    read_vx,
+    set_envelopes,
+    set_field,
+)
+
+# The top 6 bits of the number of points in a polygon are flags.
+POINT_COUNT = 0x03FF
+
+
+def block_data(b):
+    """The data of a block, LWO3 holds it in a nested block for some."""
+    return b.value.data if b.is_form and b.value else b.data
+
 
 class LWO2(LWOBase):
     """Read version 2 file, LW 6+."""
@@ -14,39 +49,157 @@ class LWO2(LWOBase):
         b"PTAG",
     )
 
+    # These set the values of the surface that every version has.
+    SURF_VALUES = {
+        b"COLR": ("colr", "fffE"),
+        b"DIFF": ("diff", "fE"),
+        b"LUMI": ("lumi", "fE"),
+        b"SPEC": ("spec", "fE"),
+        b"REFL": ("refl", "fE"),
+        b"RBLR": ("rblr", "fE"),
+        b"TRAN": ("tran", "fE"),
+        b"RIND": ("rind", "fE"),
+        b"TBLR": ("tblr", "fE"),
+        b"TRNL": ("trnl", "fE"),
+        b"GLOS": ("glos", "fE"),
+        b"SHRP": ("shrp", "fE"),
+        b"BUMP": ("bump", "fE"),
+        b"SMAN": ("angle", "f"),
+    }
+    # The last value of these is the index of an envelope.
+    POSITION_VALUES = {
+        b"CNTR": ("cntr", "fffX"),
+        b"SIZE": ("size", "fffX"),
+        b"ROTA": ("rota", "fffX"),
+        b"FALL": ("fall", "HfffX"),
+        b"OREF": ("oref", "S"),
+        b"CSYS": ("csys", "H"),
+    }
+    TEXTURE_VALUES = {
+        b"IMAG": ("clipid", "X"),
+        b"PROJ": ("projection", "H"),
+        b"AXIS": ("axis", "H"),
+        b"VMAP": ("uvname", "S"),
+    }
+    TEXTURE_TYPES = (b"IMAP", b"PROC", b"GRAD", b"SHDR")
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.file_types = [b"LWO2"]
         self.last_pols_count = 0
-        self.just_read_bones = False
+        self.pols_type = "FACE"  # Type of the last polygons that were read
+        self.last_vmap = ("", "")
         self.handle_layer = True
 
     def read_vx(self):
         """Read a variable-length index."""
-        pointdata = self.bytes[self.offset : self.offset + 4]
-        if 0 == len(pointdata):
-            self.error("Incomplete lwo file, no more valid points: {self.filename}")
-        if pointdata[0] != 255:
-            index = (pointdata[0] << 8) + pointdata[1]
-            size = 2
-        else:
-            index = (pointdata[1] << 16) + (pointdata[2] << 8) + pointdata[3]
-            size = 4
-        self.offset += size
+        if self.offset + 2 > len(self.bytes):
+            self.error(f"Incomplete lwo file, no more valid points: {self.filename}")
+        index, self.offset = read_vx(self.bytes, self.offset)
         return index
 
+    def set_clip_source(self, clip, b):
+        """Read the block that says where the image comes from."""
+        data = block_data(b)
+        clip.source = b.name.decode("ascii")
+        if b"STIL" == b.name:
+            clip.path = read_string(data)[0]
+        elif b"ISEQ" == b.name:
+            digits, flags, offset, _, start, end = struct.unpack_from(">BBhHhh", data)
+            prefix, pos = read_string(data, 10)
+            suffix = read_string(data, pos)[0]
+            clip.info = dict(
+                digits=digits,
+                flags=flags,
+                offset=offset,
+                start=start,
+                end=end,
+                prefix=prefix,
+                suffix=suffix,
+            )
+            # Use the first image of the sequence.
+            clip.path = f"{prefix}{start:0{digits}d}{suffix}"
+        elif b"ANIM" == b.name:
+            (clip.path, server, flags, rest), _ = decode(data, "SSHR")
+            clip.info = dict(server=server, flags=flags, data=rest)
+        elif b"XREF" == b.name:
+            (index, name), _ = decode(data, "IS")
+            clip.info = dict(index=index, name=name)
+            clip.path = self.clips.get(index)
+        elif b"STCC" == b.name:
+            (low, high, clip.path), _ = decode(data, "hhS")
+            clip.info = dict(low=low, high=high)
+        elif b"UDIM" == b.name:
+            clip.path = read_string(data)[0]
+        else:
+            clip.source = None
+            return False
+        return True
+
+    def read_clip_blocks(self, index, blocks):
+        """Read the source of a clip, and what is changed in the image."""
+        clip = _obj_clip()
+        clip.index = index
+        for b in blocks:
+            if ANON == b.name:
+                continue
+            clip.raw.append(b)
+            if clip.source is None and self.set_clip_source(clip, b):
+                continue
+            if b.name in (b"IFLT", b"PFLT"):  # Plug-in filters
+                (name, flags, data), _ = decode(block_data(b), "SHR")
+                clip.info.setdefault("filters", []).append(
+                    (b.name.decode("ascii"), name, flags, data)
+                )
+            elif not set_field(clip, b.name, block_data(b), CLIP_FIELDS):
+                self.debug(f"Clip Block kept as raw data: {b.name}")
+        if clip.path is None:
+            names = [b.name for b in clip.raw]
+            self.error(f"Unsupported Clip: {names}")
+        return clip
+
     def read_clip(self):
-        """Read texture clip path"""
-        (c_id, ) = self.unpack(">L")
-        
-        self.offset += 6
-        orig_path = self.read_lwostring()
-        self.clips[c_id] = orig_path
+        """Read an image, the path is what most code needs"""
+        (c_id,) = self.unpack(">L")
+        clip = self.read_clip_blocks(c_id, LWOBlock(b"CLIP", self.bytes[self.offset :]))
+        self.clip_info[c_id] = clip
+        if clip.path is not None:
+            self.clips[c_id] = clip.path
+
+    def read_envelope(self, index, blocks):
+        """Read the keys of an envelope."""
+        envelope = _obj_envelope()
+        envelope.index = index
+        for b in blocks:
+            if ANON == b.name:
+                continue
+            envelope.raw.append(b)
+            data = block_data(b)
+            if b"NAME" == b.name:
+                envelope.name = read_string(data)[0]
+            elif b"TYPE" == b.name:
+                envelope.type = decode(data, "BB")[0]
+            elif b"PRE " == b.name:
+                envelope.pre = decode(data, "H")[0]
+            elif b"POST" == b.name:
+                envelope.post = decode(data, "H")[0]
+            elif b"KEY " == b.name:
+                envelope.keys.append((*decode(data, "ff")[0], None, ()))
+            elif b"SPAN" == b.name and envelope.keys:
+                shape, *parameters = decode(data, "4*")[0]
+                time, value, _, _ = envelope.keys[-1]
+                envelope.keys[-1] = (time, value, shape.strip(), tuple(parameters))
+            elif b"CHAN" == b.name:
+                envelope.plugins.append(decode(data, "SHR")[0])
+            else:
+                self.debug(f"Envelope Block kept as raw data: {b.name}")
+        return envelope
 
     def read_layr(self):
         """Read the object's layer data."""
         new_layr = _obj_layer()
         new_layr.index, flags = self.unpack(">HH")
+        new_layr.flags = flags
 
         # The chunks that follow belong to this layer, skip them too.
         self.handle_layer = not (flags > 0 and not self.ch.load_hidden)
@@ -108,6 +261,7 @@ class LWO2(LWOBase):
         (dia,) = self.unpack(">H")
         name = self.read_lwostring()
         colors = {}
+        alphas = {}
 
         if dia == 3:
             while self.offset < len(self.bytes):
@@ -119,6 +273,8 @@ class LWO2(LWOBase):
                 pnt_id = self.read_vx()
                 col = self.unpack(">ffff")
                 colors[pnt_id] = (col[0], col[1], col[2])
+                alphas[pnt_id] = col[3]
+            self.add_alphas(name, "PointMap", alphas)
 
         if name in self.layers[-1].colmaps:
             if "PointMap" in self.layers[-1].colmaps[name]:
@@ -127,6 +283,10 @@ class LWO2(LWOBase):
                 self.layers[-1].colmaps[name]["PointMap"] = colors
         else:
             self.layers[-1].colmaps[name] = dict(PointMap=colors)
+
+    def add_alphas(self, name, kind, alphas):
+        maps = self.layers[-1].colalphas.setdefault(name, {})
+        maps.setdefault(kind, {}).update(alphas)
 
     def read_normmap(self):
         """Read vertex normal maps."""
@@ -146,6 +306,7 @@ class LWO2(LWOBase):
         (dia,) = self.unpack(">H")
         name = self.read_lwostring()
         colors = {}
+        alphas = {}
         abs_pid = len(self.layers[-1].pols) - self.last_pols_count
 
         if dia == 3:
@@ -171,6 +332,8 @@ class LWO2(LWOBase):
                     colors[pol_id][pnt_id] = (col[0], col[1], col[2])
                 else:
                     colors[pol_id] = dict({pnt_id: (col[0], col[1], col[2])})
+                alphas.setdefault(pol_id, {})[pnt_id] = col[3]
+            self.add_alphas(name, "FaceMap", alphas)
 
         if name in self.layers[-1].colmaps:
             if "FaceMap" in self.layers[-1].colmaps[name]:
@@ -230,7 +393,9 @@ class LWO2(LWOBase):
         self.offset += 2
         name = self.read_lwostring()
         if name != "Edge Weight":
-            return  # We just want the Catmull-Clark edge weights
+            # Only the Catmull-Clark edge weights have their own attribute
+            self.read_vmap(True)
+            return
 
         # Some info: LW stores a face's points in a clock-wize order (with the
         # normal pointing at you). This gives edges a 'direction' which is used
@@ -273,36 +438,84 @@ class LWO2(LWOBase):
         self.info(f"LENGTH {len(lnorms.keys())}")
         self.layers[-1].lnorms = lnorms
 
+    def read_vmap(self, per_pol):
+        """Read any vertex map, without changing the values."""
+        dimension, name = decode(self.bytes, "4HS")[0][1:]
+        vmap = _obj_vmap(self.last_vmap[0], name, dimension, per_pol)
+        abs_pid = len(self.layers[-1].pols) - self.last_pols_count
+        data = self.bytes
+        fmt = struct.Struct(f">{dimension}f")
+        offset = read_string(data, 6)[1]
+        while offset < len(data):
+            pnt_id, offset = read_vx(data, offset)
+            values = vmap.values
+            if per_pol:
+                pol_id, offset = read_vx(data, offset)
+                values = values.setdefault(pol_id + abs_pid, {})
+            values[pnt_id] = fmt.unpack_from(data, offset)
+            offset += fmt.size
+        self.layers[-1].vmaps.append(vmap)
+
+    def parse_pols(self, mask):
+        """
+        Return the polygons as [(flags, points)], or None if that isn't what
+        the data holds.
+        """
+        data = self.bytes
+        offset = self.offset
+        pols = []
+        try:
+            while offset < len(data):
+                (count,) = struct.unpack_from(">H", data, offset)
+                offset += 2
+                pnts = []
+                for _ in range(count & mask):
+                    pnt, offset = read_vx(data, offset)
+                    pnts.append(pnt)
+                pols.append((count & ~mask, pnts))
+        except (IndexError, struct.error):
+            return None
+        return pols
+
+    def split_pols(self):
+        """
+        Read the polygons of any type.
+
+        The format has at most 1023 points in a polygon, with flags in the
+        rest of the bits of the count. There are files with more points than
+        that, so it's only taken as flags if it doesn't make sense otherwise.
+        """
+        pols = self.parse_pols(0xFFFF)
+        if pols is not None:
+            count = len(self.layers[-1].pnts)
+            if all(len(x) <= POINT_COUNT or max(x) < count for _, x in pols):
+                return pols
+        masked = self.parse_pols(POINT_COUNT)
+        if masked is None and pols is None:
+            self.error(f"Incomplete lwo file, no more valid points: {self.filename}")
+        return masked or pols or []
+
     def read_pols(self):
         """Read the layer's polygons, each one is just a list of point indexes."""
-        self.info(f"    Reading Layer ({self.layers[-1].name}) Polygons")
-        pols_count = len(self.bytes)
-        old_pols_count = len(self.layers[-1].pols)
+        layer = self.layers[-1]
+        self.info(f"    Reading Layer ({layer.name}) Polygons")
+        old_pols_count = len(layer.pols)
 
-        while self.offset < pols_count:
-            (pnts_count,) = self.unpack(">H")
-            all_face_pnts = []
-            for j in range(pnts_count):
-                face_pnt = self.read_vx()
-                all_face_pnts.append(face_pnt)
-            all_face_pnts.reverse()  # correct normals
+        for flags, pnts in self.split_pols():
+            if flags:
+                layer.pol_flags[len(layer.pols)] = flags
+            pnts.reverse()  # correct normals
+            layer.pols.append(pnts)
 
-            self.layers[-1].pols.append(all_face_pnts)
-
-        self.last_pols_count = len(self.layers[-1].pols) - old_pols_count
+        self.last_pols_count = len(layer.pols) - old_pols_count
+        layer.pol_types.append((self.pols_type, old_pols_count, self.last_pols_count))
 
     def read_bones(self):
         """Read the layer's skelegons."""
         self.info(f"    Reading Layer ({self.layers[-1].name}) Bones")
 
-        while self.offset < len(self.bytes):
-            (pnts_count,) = self.unpack(">H")
-            all_bone_pnts = []
-            for j in range(pnts_count):
-                bone_pnt = self.read_vx()
-                all_bone_pnts.append(bone_pnt)
-
-            self.layers[-1].bones.append(all_bone_pnts)
+        for flags, pnts in self.split_pols():
+            self.layers[-1].bones.append(pnts)
 
     def read_bone_tags(self, type):
         """Read the bone name or roll tags."""
@@ -319,97 +532,89 @@ class LWO2(LWOBase):
             (tid,) = self.unpack(">H")
             bone_dict[pid] = self.tags[tid]
 
-    def read_position(self, length):
-        p = _surf_position()
+    def read_tag_map(self, tag_type):
+        """Read the tags of polygons, of a type that isn't used here."""
+        layer = self.layers[-1]
+        if "FACE" == self.pols_type:
+            first = len(layer.pols) - self.last_pols_count
+            tags = layer.pol_tags.setdefault(tag_type, {})
+        else:
+            first = 0
+            tags = layer.other_tags.setdefault((self.pols_type, tag_type), {})
 
-        slength = self.offset + length
-        while self.offset < slength:
-            b = self.read_block()
-            if b"CNTR" == b.name:
-                p.cntr = b.values
-            elif b"SIZE" == b.name:
-                p.size = b.values
-            elif b"ROTA" == b.name:
-                p.rota = b.values
-            elif b"FALL" == b.name:
-                p.fall = b.values
-            elif b"OREF" == b.name:
-                p.oref = self.read_lwostring()
-            elif b"CSYS" == b.name:
-                p.csys = b.values[0]
-            self.offset = b.skip
+        data = self.bytes
+        offset = self.offset
+        while offset < len(data):
+            pol_id, offset = read_vx(data, offset)
+            (tags[pol_id + first],) = struct.unpack_from(">H", data, offset)
+            offset += 2
+
+    def read_position(self, blocks):
+        """Read the placement of a texture."""
+        p = _surf_position()
+        for b in blocks:
+            p.raw.append(b)
+            if not set_field(p, b.name, block_data(b), self.POSITION_VALUES):
+                self.debug(f"Position Block kept as raw data: {b.name}")
         return p
 
-    def read_texture(self, length):
-        texture = _surf_texture()
-        
-        slength = self.offset + length
-        while self.offset < slength:
-            b = self.read_block()
-            
-            if b"TMAP" == b.name:
-                texture.position = self.read_position(b.length)
+    def read_texture_header(self, texture, header, blocks):
+        """Read what every type of texture has."""
+        texture.type = header.name.decode("ascii")
+        for b in blocks:
+            data = block_data(b)
+            if ANON == b.name:
+                texture.ordinal = data.split(b"\0")[0]
             elif b"CHAN" == b.name:
-                texture.channel  = b.values[0]
-                texture.channel = texture.channel.decode("ascii")
+                texture.channel = data[:4].decode("ascii")
             elif b"OPAC" == b.name:
-                texture.opactype = b.values[0]
-                texture.opac = b.values[1]
+                values, envelopes = decode(data, "HfE")
+                texture.opactype, texture.opac = values
+                set_envelopes(texture, b.name, envelopes)
             elif b"ENAB" == b.name:
-                texture.enab = b.values[0]
-            elif b"IMAG" == b.name:
-                texture.clipid = b.values[0]
-            elif b"PROJ" == b.name:
-                texture.projection = b.values[0]
-            elif b"VMAP" == b.name:
-                texture.uvname = self.read_lwostring()
-            elif b"FUNC" == b.name:  # This is the procedural
-                texture.func = self.read_lwostring()
+                (texture.enab,) = b.unpack(">H")
             elif b"NEGA" == b.name:
-                texture.nega = b.values[0]
+                (texture.nega,) = b.unpack(">H")
             elif b"AXIS" == b.name:
-                texture.axis = b.values[0]
-            elif b"WRAP" == b.name: # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")
-            elif b"WRPW" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"WRPH" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"AAST" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"PIXB" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"VALU" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"TAMP" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"STCK" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"PNAM" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"INAM" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"GRST" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"GREN" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"GRPT" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"IKEY" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"FKEY" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            elif b"GVER" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubSubBlock: {b.name}")          
-            else: # pragma: no cover
-                print(self.offset, slength)
-                print(self.bytes[self.offset:], slength)
-                self.error(f"Unsupported SubSubBlock: {b.name}")
-            
-            if not self.offset == b.skip:
-                self.debug(f"Skip issue: {b.name} {self.offset} {b.skip}")                                
-            self.offset = b.skip
+                (texture.disp_axis,) = b.unpack(">H")
+                texture.axis = texture.disp_axis
+            else:
+                self.debug(f"Texture Header Block is raw data only: {b.name}")
 
+    def read_texture_block(self, texture, b):
+        """Read what depends on the type of the texture."""
+        data = block_data(b)
+        if b"TMAP" == b.name:
+            texture.position = self.read_position(b)
+        elif b"FUNC" == b.name:  # This is the procedural or shader
+            texture.func, offset = read_string(data)
+            texture.func_data = data[offset:]
+        elif b"FKEY" == b.name:
+            keys = struct.iter_unpack(">5f", data[: len(data) // 20 * 20])
+            texture.fkey = [(key[0], key[1:]) for key in keys]
+        elif b"IKEY" == b.name:
+            texture.ikey = struct.unpack(f">{len(data) // 2}H", data)
+        elif not (
+            set_field(texture, b.name, data, self.TEXTURE_VALUES)
+            or set_field(texture, b.name, data, TEXTURE_FIELDS)
+        ):
+            self.debug(f"Texture Block kept as raw data: {b.name}")
+
+    def read_texture(self, blok):
+        """Read one texture layer or shader, or return None."""
+        texture = _surf_texture()
+        for i, b in enumerate(blok):
+            texture.raw.append(b)
+            if 0 == i:
+                if b.name not in self.TEXTURE_TYPES:
+                    self.error(f"Unimplemented texture type: {b.name}")
+                    return None
+                # The first thing in the header is a string, not a block.
+                offset = read_string(b.data)[1]
+                texture.ordinal = b.data.split(b"\0")[0]
+                self.read_texture_header(texture, b, LWOBlock(b.name, b.data[offset:]))
+            else:
+                self.read_texture_block(texture, b)
         return texture
 
     def read_surf_tags(self):
@@ -440,150 +645,187 @@ class LWO2(LWOBase):
         name = self.read_lwostring()
         if len(name) != 0:
             surf.name = name
+        surf.source_name = self.read_lwostring()
 
-        s_name = self.read_lwostring()
-        
-        while self.offset < len(self.bytes) :
-            b = self.read_block()
-            
-            # Now test which subchunk it is.
-            if b"COLR" == b.name:
-                surf.colr = b.values
-                # Don't bother with any envelopes for now.
+        for b in LWOBlock(b"SURF", self.bytes[self.offset :]):
+            surf.raw.append(b)
+            if b"BLOK" == b.name:
+                texture = self.read_texture(b)
+                if texture is not None:
+                    surf.texture_blocks.append(texture)
+                    surf.textures.setdefault(texture.channel, []).append(texture)
+            elif b"NODS" == b.name:
+                surf.nodes = self.read_nodes(b)
+            elif not (
+                set_field(surf, b.name, b.data, self.SURF_VALUES)
+                or set_field(surf, b.name, b.data, SURF_FIELDS)
+            ):
+                self.debug(f"Surface Block kept as raw data: {b.name}")
 
-            elif b"DIFF" == b.name:
-                surf.diff = b.values[0]
-
-            elif b"LUMI" == b.name:
-                surf.lumi = b.values[0]
-
-            elif b"SPEC" == b.name:
-                surf.spec = b.values[0]
-
-            elif b"REFL" == b.name:
-                surf.refl = b.values[0]
-
-            elif b"RBLR" == b.name:
-                surf.rblr = b.values[0]
-
-            elif b"TRAN" == b.name:
-                surf.tran = b.values[0]
-
-            elif b"RIND" == b.name:
-                surf.rind = b.values[0]
-
-            elif b"TBLR" == b.name:
-                surf.tblr = b.values[0]
-
-            elif b"TRNL" == b.name:
-                surf.trnl = b.values[0]
-
-            elif b"GLOS" == b.name:
-                surf.glos = b.values[0]
-
-            elif b"SHRP" == b.name:
-                surf.shrp = b.values[0]
-
-            elif b"SMAN" == b.name:
-                s_angle   = b.values[0]
-                if s_angle > 0.0:
-                    surf.smooth = True
-            elif b"BUMP" == b.name:
-                surf.bump = b.values[0]
-
-            elif b"BLOK" == b.name:
-                length = b.length
-                (block_type,) = self.unpack("4s")
-                (num,) = self.unpack(">H")
-                length -= 6
-                texture = None
-                if (
-                       b"IMAP" == block_type
-                    or b"PROC" == block_type
-                    or b"SHDR" == block_type
-                    or b"GRAD" == block_type
-                ):
-                    self.offset += 2
-                    length -= 2
-                   
-                    # uss-defiant.lwo
-                    #xxyy b'PROC\x00*\xff\x00CHAN\x00\x04DI'
-                    #xxyy b'PROC\x00,\xff\x80\x00\x00CHAN\x00\x04'
-                    if 44 == num:
-                        self.offset += 2
-                        length -= 2
-                        
-                    texture = self.read_texture(length)
-                else:
-                    self.error(f"Unimplemented texture type: {block_type}")
-                
-                if not texture is None:
-                    texture.type = block_type.decode("ascii")
-                    if texture.channel not in surf.textures:
-                        surf.textures[texture.channel] = []
-                    surf.textures[texture.channel].append(texture)
-            elif b"VERS" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"NODS" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"GVAL" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"NVSK" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"CLRF" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"CLRH" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"ADTR" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"SIDE" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"RFOP" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"RIMG" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"TIMG" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"TROP" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"ALPH" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"BUF1" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"BUF2" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"BUF3" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"BUF4" == b.name:  # pragma: no cover
-               self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"LINE" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"NORM" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"RFRS" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"VCOL" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"RFLS" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"CMNT" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"FLAG" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"RSAN" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"LCOL" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"LSIZ" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"TSAN" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubChunk: {b.name}")
-            else: # pragma: no cover
-                self.error(f"Unsupported SubBlock: {b.name}")
-
-            self.offset = b.skip
-
+        surf.smooth = surf.angle > 0.0
         self.surfs[surf.name] = surf
+
+    def read_parameter(self, b):
+        """
+        Return (values, envelope) of a node setting, or None if it isn't
+        stored as a parameter. The envelope is None if it doesn't have one,
+        and its index if the node doesn't hold the envelope itself.
+        """
+        if b.is_form:
+            vprm = b.find(b"VPRM")
+            vpvl = vprm and vprm.find(b"VPVL")
+            blocks = list(vpvl or [])
+            data = blocks[0].data if blocks else None
+        elif b"VPRM" == b.data[:4]:
+            # There are two numbers before the block with the values.
+            vpvl = LWOBlock(b"VPRM", b.find(b"VPRM").data[8:]).find(b"VPVL")
+            data = vpvl and vpvl.data
+            blocks = []
+            if data:
+                end = data.find(b"ENVL")
+                if end >= 0:
+                    blocks = [None, *LWOBlock(b"VPVL", data[end:])]
+                    data = data[:end]
+        else:
+            return None
+        if not data:
+            return None
+
+        *values, envelope = struct.unpack(f">{len(data) // 4}fH", data)
+        for e in blocks[1:]:
+            if b"ENVL" != e.name:
+                continue
+            if e.is_form:
+                index, form = e.value.unpack(">H")[0], e
+            else:
+                index, offset = read_vx(e.data, 0)
+                form = LWOBlock(b"ENVL", e.data[offset:])
+            envelope = self.read_envelope(index, form)
+        return tuple(values), envelope or None
+
+    def add_setting(self, owner, name, parameter):
+        """Keep a value that was returned by read_parameter."""
+        values, envelope = parameter
+        owner.settings[name] = values
+        if envelope is not None:
+            owner.envelopes[name] = envelope
+
+    def read_gradient(self, form):
+        """Return the keys of a gradient node, each starts with a CINP."""
+        keys = []
+        for b in form:
+            if b"CINP" == b.name:
+                keys.append({})
+            if not keys:
+                continue
+            name = b.name.decode("ascii", "replace")
+            parameter = self.read_parameter(b)
+            if parameter is not None:
+                keys[-1][name], envelope = parameter
+                if envelope is not None:
+                    keys[-1].setdefault("envelopes", {})[name] = envelope
+            elif b"CKNM" == b.name:
+                keys[-1][name] = b.string
+            elif 4 == len(b.data):
+                (keys[-1][name],) = b.unpack(">I")
+            else:
+                keys[-1][name] = b.data
+        return keys
+
+    def read_node_data(self, form, node):
+        """Read the settings of a node, by the name of their block."""
+        for b in form:
+            name = b.name.decode("ascii", "replace")
+            parameter = self.read_parameter(b)
+            if parameter is not None:
+                self.add_setting(node, name, parameter)
+            elif b"CKEY" == b.name:
+                node.gradient = self.read_gradient(b)
+            elif not b.is_form:
+                node.settings[name] = b.data
+
+    def read_node_tags(self, form, node):
+        t = _obj_nodeTag()
+        node.raw = list(form)
+        for b in form:
+            if b"NRNM" == b.name:  # RealName
+                t.realname = b.string
+            elif b"NNME" == b.name:  # Name
+                t.name = b.string
+            elif b"NCRD" == b.name:  # Coordinates
+                t.coords = b.unpack(">ii")
+            elif b"NMOD" == b.name:  # Mode
+                (t.mode,) = b.unpack(">I")
+            elif b"NDTA" == b.name:  # Data
+                self.read_node_data(b, node)
+            elif b"NPRW" == b.name:  # Preview
+                t.preview = b.string
+            elif b"NCOM" == b.name:  # Comment
+                t.comment = b.string
+            elif b"NPLA" == b.name:  # Placement
+                (t.placement,) = b.unpack(">I")
+        node.tag = t
+
+    def read_node_root(self, form):
+        t = _obj_nodeRoot()
+        for b in form:
+            if b"NLOC" == b.name:  # Location
+                t.loc = b.unpack(">II")
+            elif b"NZOM" == b.name:  # Zoom
+                (t.zoom,) = b.unpack(">f")
+            elif b"NSTA" == b.name:  # Disabled
+                t.disabled = bool(b.unpack(">H")[0])
+        return t
+
+    def read_node_servers(self, form):
+        """Read the nodes, each one is a server name followed by its tags."""
+        servers = []
+        for b in form:
+            if b"NSRV" == b.name:
+                node = _obj_nodeserver()
+                node.name = b.string
+                servers.append(node)
+            elif b"NTAG" == b.name and servers:
+                self.read_node_tags(b, servers[-1])
+        return servers
+
+    def read_node_connections(self, form):
+        """Read the links between nodes, each one starts with an INME."""
+        connections = []
+        for b in form:
+            if b"INME" == b.name:  # NodeName
+                connections.append(_obj_nodeName())
+                connections[-1].name = b.string
+            elif not connections:
+                continue
+            elif b"IINM" == b.name:  # InputName
+                connections[-1].inputname = b.string
+            elif b"IINN" == b.name:  # InputNodeName
+                connections[-1].inputnodename = b.string
+            elif b"IONM" == b.name:  # InputOutputName
+                connections[-1].inputoutputname = b.string
+        return connections
+
+    def read_nodes(self, form):
+        n = _obj_node()
+        n.raw = list(form)
+        for b in form:
+            if b"NVER" == b.name:
+                (n.version,) = b.unpack(">I")
+            elif b"NROT" == b.name:
+                n.root = self.read_node_root(b)
+            elif b"NNDS" == b.name:
+                n.servers = self.read_node_servers(b)
+            elif b"NCON" == b.name:
+                n.connections = self.read_node_connections(b)
+            else:
+                self.debug(f"Unimplemented Node Block: {b.name}")
+        return n
+
+    def set_last_vmap(self):
+        """Keep which vertex map this is, a VMPA chunk can follow it."""
+        vmap_type, _, name = decode(self.bytes, "4HS")[0]
+        self.last_vmap = (vmap_type.strip(), name)
 
     def mapping_tags(self):
         if not self.handle_layer and self.chunkname in self.LAYER_CHUNKS:
@@ -596,6 +838,7 @@ class LWO2(LWOBase):
             self.read_pnts()
         elif b"VMAP" == self.chunkname:
             (vmap_type,) = self.unpack("4s")
+            self.set_last_vmap()
 
             if vmap_type == b"WGHT":
                 self.read_weightmap()
@@ -609,17 +852,12 @@ class LWO2(LWOBase):
                 self.read_colmap()
             elif vmap_type == b"NORM":
                 self.read_normmap()
-            elif vmap_type == b"PICK": # pragma: no cover
-                self.debug(f"Unimplemented vmap_type: {vmap_type}")
-            elif vmap_type == b"MBAL": # pragma: no cover
-                self.debug(f"Unimplemented vmap_type: {vmap_type}")
-            elif vmap_type == b"MNVW": # pragma: no cover
-                self.debug(f"Unimplemented vmap_type: {vmap_type}")
-            else: # pragma: no cover
-                self.error(f"Skipping vmap_type: {vmap_type}")
+            else:
+                self.read_vmap(False)
 
         elif b"VMAD" == self.chunkname:
             (vmad_type,) = self.unpack("4s")
+            self.set_last_vmap()
 
             if vmad_type == b"TXUV":
                 self.read_uv_vmad()
@@ -630,67 +868,43 @@ class LWO2(LWOBase):
                 self.read_weight_vmad()
             elif vmad_type == b"NORM":
                 self.read_normal_vmad()
-            elif vmad_type == b"MORF": # pragma: no cover
-                self.debug(f"Unimplemented vmad_type: {vmad_type}")
-            elif vmad_type == b"MNVW": # pragma: no cover
-                self.debug(f"Unimplemented vmad_type: {vmad_type}")
-            elif vmad_type == b"APSL": # pragma: no cover
-                self.debug(f"Unimplemented vmad_type: {vmad_type}")
-            else: # pragma: no cover
-                self.error(f"Unsupported vmad_type: {vmad_type}")
+            else:
+                self.read_vmap(True)
 
         elif b"POLS" == self.chunkname:
             (face_type,) = self.unpack("4s")
-            self.just_read_bones = False
             # PTCH is LW's Subpatches, SUBD is CatmullClark.
-            if (
-                face_type == b"FACE" or face_type == b"PTCH" or face_type == b"SUBD"
-            ):
+            if face_type in (b"FACE", b"PTCH", b"SUBD"):
+                self.pols_type = face_type.decode("ascii")
                 self.read_pols()
+                self.pols_type = "FACE"
                 if face_type != b"FACE":
                     self.layers[-1].has_subds = True
             elif face_type == b"BONE":
+                self.pols_type = "BONE"
                 self.read_bones()
-                self.just_read_bones = True
-            elif face_type == b"CURV": # pragma: no cover
-                self.debug(f"Unimplemented face_type: {face_type}")
-            elif face_type == b"PTCL": # pragma: no cover
-                self.debug(f"Unimplemented face_type: {face_type}")
-            else: # pragma: no cover
-                self.error(f"Unsupported face_type: {face_type}")
+            else:
+                self.pols_type = face_type.decode("ascii", "replace").strip()
+                pols = self.parse_pols(POINT_COUNT)
+                if pols is None:
+                    self.layers[-1].raw.append(LWOBlock(self.chunkname, self.bytes))
+                    self.error(f"Unsupported face_type: {face_type}")
+                else:
+                    self.layers[-1].other_pols.setdefault(self.pols_type, []).extend(
+                        pols
+                    )
 
         elif b"PTAG" == self.chunkname:
             (tag_type,) = self.unpack("4s")
-            if tag_type == b"SURF":
-                # Ignore the surface data if we just read a bones chunk.
-                if not self.just_read_bones:
-                    self.read_surf_tags()
-
+            # The tags are for the polygons before them, which can be bones.
+            if tag_type == b"SURF" and "FACE" == self.pols_type:
+                self.read_surf_tags()
             elif tag_type == b"BNUP":
                 self.read_bone_tags("BNUP")
             elif tag_type == b"BONE":
                 self.read_bone_tags("BONE")
-            elif tag_type == b"COLR":  # pragma: no cover
-                #print(self.bytes[self.offset-4:self.offset+12])
-                #(r, g, b) = self.unpack(">fff")
-                #print(r, g, b)
-                self.debug(f"Unimplemented tag_type: {tag_type}") 
-            elif tag_type == b"PART":   # pragma: no cover
-                #print(self.bytes[self.offset-4:self.offset+12])
-                self.debug(f"Unimplemented tag_type: {tag_type}")
-
-            elif tag_type == b"BNWT":  # pragma: no cover
-                self.debug(f"Unimplemented tag_type: {tag_type}")  
-            elif tag_type == b"SKCL":  # pragma: no cover
-                self.debug(f"Unimplemented tag_type: {tag_type}")  
-            elif tag_type == b"SMGP":  # pragma: no cover
-                self.debug(f"Unimplemented tag_type: {tag_type}")  
-            elif tag_type == b"SKID":  # pragma: no cover
-                self.debug(f"Unimplemented tag_type: {tag_type}")  
-            elif tag_type == b"TXUV":  # pragma: no cover
-                self.debug(f"Unimplemented tag_type: {tag_type}")  
-            else:  # pragma: no cover
-                self.error(f"Unsupported tag_type: {tag_type}")
+            else:
+                self.read_tag_map(tag_type.decode("ascii", "replace").strip())
         elif b"SURF" == self.chunkname:
             self.read_surf()
         elif b"CLIP" == self.chunkname:
@@ -698,10 +912,17 @@ class LWO2(LWOBase):
         elif b"BBOX" == self.chunkname:
             self.layers[-1].bbox[0] = self.unpack(">fff")
             self.layers[-1].bbox[1] = self.unpack(">fff")
-        elif b"VMPA" == self.chunkname:  # pragma: no cover
-            self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-        elif b"ENVL" == self.chunkname:  # pragma: no cover
-            self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-        else:  # pragma: no cover
-            self.error(f"Skipping Chunk: {self.chunkname}")       
- 
+        elif b"VMPA" == self.chunkname:  # For the vertex map before it
+            values = self.unpack(">II")
+            self.layers[-1].vmap_params.append((*self.last_vmap, *values))
+        elif b"ENVL" == self.chunkname:
+            index = self.read_vx()
+            blocks = LWOBlock(b"ENVL", self.bytes[self.offset :])
+            self.envelopes[index] = self.read_envelope(index, blocks)
+        elif b"DESC" == self.chunkname:
+            self.description = self.read_lwostring()
+        elif b"TEXT" == self.chunkname:
+            self.comment = self.read_lwostring()
+        else:
+            self.raw.append(LWOBlock(self.chunkname, self.bytes))
+            self.debug(f"Chunk kept as raw data: {self.chunkname}")
