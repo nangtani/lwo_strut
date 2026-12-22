@@ -39,12 +39,12 @@ def read_string(data, offset=0):
     return name, offset + length
 
 
-class LWO3Block:
+class LWOBlock:
     """
-    A block nested inside an LWO3 chunk.
+    A named block of data, inside a chunk.
 
-    LWO3 uses 4 byte lengths at every level, and a FORM block holds more
-    blocks. The name of a FORM is its type, for example BLOK or ENTR.
+    Iterating over it gives the blocks inside its data. LWOB and LWO2 use
+    2 byte lengths for these.
     """
 
     __slots__ = ("name", "data", "is_form")
@@ -54,17 +54,21 @@ class LWO3Block:
         self.data = data
         self.is_form = is_form
 
+    def __eq__(self, x):
+        if not isinstance(x, self.__class__):
+            return NotImplemented
+        return (self.name, self.data, self.is_form) == (x.name, x.data, x.is_form)
+
+    def __repr__(self):
+        return f"{self.__class__.__name__}({self.name}, {len(self.data)} bytes)"
+
     def __iter__(self):
         """Yield the blocks directly inside this one."""
         offset = 0
-        while offset + 8 <= len(self.data):
-            name, length = struct.unpack(">4sL", self.data[offset : offset + 8])
-            offset += 8
-            data = self.data[offset : offset + length]
-            if b"FORM" == name:
-                yield LWO3Block(data[:4], data[4:], True)
-            else:
-                yield LWO3Block(name, data)
+        while offset + 6 <= len(self.data):
+            name, length = struct.unpack_from(">4sH", self.data, offset)
+            offset += 6
+            yield self.__class__(name, self.data[offset : offset + length])
             offset += length + length % 2
 
     def find(self, name):
@@ -80,6 +84,35 @@ class LWO3Block:
     @property
     def string(self):
         return read_string(self.data)[0]
+
+    @property
+    def value(self):
+        """The block that holds the data, this one."""
+        return self
+
+
+class LWO3Block(LWOBlock):
+    """
+    A block nested inside an LWO3 chunk.
+
+    LWO3 uses 4 byte lengths at every level, and a FORM block holds more
+    blocks. The name of a FORM is its type, for example BLOK or ENTR.
+    """
+
+    __slots__ = ()
+
+    def __iter__(self):
+        """Yield the blocks directly inside this one."""
+        offset = 0
+        while offset + 8 <= len(self.data):
+            name, length = struct.unpack_from(">4sL", self.data, offset)
+            offset += 8
+            data = self.data[offset : offset + length]
+            if b"FORM" == name:
+                yield LWO3Block(data[:4], data[4:], True)
+            else:
+                yield LWO3Block(name, data)
+            offset += length + length % 2
 
     @property
     def value(self):

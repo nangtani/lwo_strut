@@ -1,74 +1,50 @@
-from .lwoBase import LWOBase, _lwo_base, _obj_layer, _obj_surf
+from .lwoBase import LWOBase, _lwo_base, _names, _obj_layer, _obj_surf
+from .lwoChunk import LWOBlock
+from .lwoFields import SURF1_FIELDS, TEXTURE1_FIELDS, set_field
+
 
 class _surf_texture_5(_lwo_base):
     __slots__ = ("id", "image", "X", "Y", "Z")
+    DETAILS = ("channel", "name", "path", *_names(TEXTURE1_FIELDS), "raw")
 
     def __init__(self):
+        self.clear_details()
         self.clipid = id(self)
         self.rev = 5
         self.image = None
         self.X = False
         self.Y = False
         self.Z = False
+        self.channel = None  # COLR, DIFF, SPEC, REFL, TRAN, BUMP or LUMI
+        self.name = None  # The type of texture, "Planar Image Map" etc.
+        self.path = None
+        self.envelopes = {}
+        self.raw = []
 
 
 class LWO1(LWOBase):
+    """Read version 1 file, LW < 6."""
 
-    CMAP = {
-        b'COLR' : ">BBBB",
-        b'DIFF' : ">h",
-        b'LUMI' : ">h",
-        b'SPEC' : ">h",
-        b'REFL' : ">h",
-        b'TRAN' : ">h",
-        b'RIND' : ">f",
-        b'GLOS' : ">h",
-        b'SMAN' : ">f",
-        b'CTEX' : None,
-        b'DTEX' : None,
-        b'STEX' : None,
-        b'RTEX' : None,
-        b'TTEX' : None,
-        b'BTEX' : None,
-        b'LTEX' : None,
-        b'TIMG' : None,
-        b'TFLG' : ">h",
-        b'FLAG' : None,
-        b'VLUM' : None,
-        b'VDIF' : None,
-        b'VSPC' : None,
-        b'VRFL' : None,
-        b'VTRN' : None,
-        b'RFLT' : None,
-        b'ALPH' : None,
-        b'TOPC' : None,
-        b'TWRP' : None,
-        b'TSIZ' : None,
-        b'TCTR' : None,
-        b'TAAS' : None,
-        b'TVAL' : None,
-        b'TFP0' : None,
-        b'TAMP' : None,
-        b'RIMG' : None,
-        b'TCLR' : None,
-        b'TFAL' : None,
-        b'TVEL' : None,
-        b'TREF' : None,
-        b'TALP' : None,
-        b'EDGE' : None,
-        b'GLOW' : None,
-        b'TIP0' : None,
-        b'TFP1' : None,
-        b'TFP2' : None,
-        b'TFP3' : None,
-        b'SPBF' : None,
-        b'SHDR' : None,
-        b'SDAT' : None,
-        b'IMSQ' : None,
+    # The block that starts a texture, and the channel that it is for.
+    CHANNELS = {
+        b"CTEX": "COLR",
+        b"DTEX": "DIFF",
+        b"STEX": "SPEC",
+        b"RTEX": "REFL",
+        b"TTEX": "TRAN",
+        b"BTEX": "BUMP",
+        b"LTEX": "LUMI",
+    }
+    # These are whole numbers, where 256 is 100%.
+    PERCENTAGES = {
+        b"DIFF": "diff",
+        b"LUMI": "lumi",
+        b"SPEC": "spec",
+        b"REFL": "refl",
+        b"TRAN": "tran",
+        b"GLOS": "glos",
     }
 
-
-    """Read version 1 file, LW < 6."""
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.file_types = [b"LWOB", b"LWLO"]
@@ -77,7 +53,7 @@ class LWO1(LWOBase):
         """Read the object's layer data."""
         # XXX: Need to check what these two exactly mean for a LWOB/LWLO file.
         new_layr = _obj_layer()
-        new_layr.index, flags = self.unpack(">HH")
+        new_layr.index, new_layr.flags = self.unpack(">HH")
 
         self.info("Reading Object Layer")
         layr_name = self.read_lwostring()
@@ -126,141 +102,53 @@ class LWO1(LWOBase):
         if len(name) != 0:
             surf.name = name
 
-        while self.offset < len(self.bytes):
-            b = self.read_block()
-
-            # Now test which subchunk it is.
+        texture = None
+        for b in LWOBlock(b"SURF", self.bytes[self.offset :]):
+            surf.raw.append(b)
             if b"COLR" == b.name:
-                color = b.values
+                color = b.unpack(">BBBB")
                 surf.colr = [color[0] / 255.0, color[1] / 255.0, color[2] / 255.0]
-
-            elif b"DIFF" == b.name:
-                surf.diff = b.values[0]
-                surf.diff /= 256.0  # Yes, 256 not 255.
-
-            elif b"LUMI" == b.name:
-                surf.lumi = b.values[0]
-                surf.lumi /= 256.0
-
-            elif b"SPEC" == b.name:
-                surf.spec = b.values[0]
-                surf.spec /= 256.0
-
-            elif b"REFL" == b.name:
-                surf.refl = b.values[0]
-                surf.refl /= 256.0
-
-            elif b"TRAN" == b.name:
-                surf.tran = b.values[0]
-                surf.tran /= 256.0
-
+            elif b.name in self.PERCENTAGES:
+                value = b.unpack(">h")[0] / 256.0  # Yes, 256 not 255.
+                setattr(surf, self.PERCENTAGES[b.name], value)
             elif b"RIND" == b.name:
-                surf.rind = b.values[0]
-
-            elif b"GLOS" == b.name:
-                surf.glos = b.values[0]
-                surf.glos /= 256.0
-
+                (surf.rind,) = b.unpack(">f")
             elif b"SMAN" == b.name:
-                s_angle = b.values[0]
-                if s_angle > 0.0:
-                    surf.smooth = True
-
-            elif b.name in [b"CTEX", b"DTEX", b"STEX", b"RTEX", b"TTEX", b"BTEX", b"LTEX"]:
-                texture = None
-
-            elif b"TIMG" == b.name:
-                path = self.read_lwostring()
-                if path == "(none)":
-                    continue
-
+                (surf.angle,) = b.unpack(">f")
+                surf.smooth = surf.angle > 0.0
+            elif b.name in self.CHANNELS:
                 texture = _surf_texture_5()
-                self.clips[texture.clipid] = path
-               
-                if texture.clipid not in surf.textures:
-                    surf.textures[texture.clipid] = []
-                surf.textures[texture.clipid].append(texture)
-
-            elif b"TFLG" == b.name:
-                if texture:
-                    mapping = b.values[0]
-                    if mapping & 1:
-                        texture.X = True
-                    elif mapping & 2:
-                        texture.Y = True
-                    elif mapping & 4:
-                        texture.Z = True
-            elif b"FLAG" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"VLUM" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"VDIF" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"VSPC" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"VRFL" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"VTRN" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"RFLT" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"ALPH" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TOPC" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TWRP" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TSIZ" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TCTR" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TAAS" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TVAL" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TFP0" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TAMP" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"RIMG" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TCLR" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TFAL" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TVEL" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TREF" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TALP" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"EDGE" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"GLOW" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TIP0" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TFP1" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TFP2" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"TFP3" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"SPBF" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"SHDR" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"SDAT" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            elif b"IMSQ" == b.name:  # pragma: no cover
-                self.debug(f"Unimplemented SubBlock: {b.name}")  
-            else: # pragma: no cover
-                self.error(f"Unsupported SubBlock: {b.name}")
-
-            self.offset = b.skip
+                texture.channel = self.CHANNELS[b.name]
+                texture.name = b.string
+                texture.raw.append(b)
+                surf.texture_blocks.append(texture)
+            elif b"TIMG" == b.name:
+                self.read_image(surf, texture, b)
+            elif texture is not None and b.name in TEXTURE1_FIELDS:
+                texture.raw.append(b)
+                set_field(texture, b.name, b.data, TEXTURE1_FIELDS)
+                if b"TFLG" == b.name:
+                    texture.X = bool(texture.flags & 1)
+                    texture.Y = 2 == texture.flags & 3
+                    texture.Z = 4 == texture.flags & 7
+            elif not set_field(surf, b.name, b.data, SURF1_FIELDS):
+                self.debug(f"Surface Block kept as raw data: {b.name}")
 
         self.surfs[surf.name] = surf
-    
+
+    def read_image(self, surf, texture, b):
+        """Read the image of a texture, those without one aren't in textures."""
+        if texture is None:
+            texture = _surf_texture_5()
+            surf.texture_blocks.append(texture)
+        texture.raw.append(b)
+        path = b.string
+        if path == "(none)":
+            return
+        texture.path = path
+        self.clips[texture.clipid] = path
+        surf.textures[texture.clipid] = [texture]
+
     def mapping_tags(self):
         if b"SRFS" == self.chunkname:
             self.read_tags()
@@ -278,11 +166,8 @@ class LWO1(LWOBase):
         elif b"PCHS" == self.chunkname:
             self.last_pols_count = self.read_pols()
             self.layers[-1].has_subds = True
-        elif b"PTAG" == self.chunkname:
-            self.debug(f"Unimplemented Chunk: {self.chunkname}")
         elif b"SURF" == self.chunkname:
             self.read_surf()
         else:
-            # For Debugging \/.
-            # if handle_layer:
-            self.error(f"Skipping Chunk: {self.chunkname}")
+            self.raw.append(LWOBlock(self.chunkname, self.bytes))
+            self.debug(f"Chunk kept as raw data: {self.chunkname}")

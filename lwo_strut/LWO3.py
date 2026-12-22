@@ -1,18 +1,10 @@
 import copy
 import struct
 
-from .LWO2 import LWO2
-from .lwoBase import (
-    _obj_node,
-    _obj_nodeName,
-    _obj_nodeRoot,
-    _obj_nodeserver,
-    _obj_nodeTag,
-    _obj_surf,
-    _surf_position,
-    _surf_texture,
-)
+from .LWO2 import LWO2, block_data
+from .lwoBase import _obj_surf, _surf_texture
 from .lwoChunk import ANON, LWO3Block, read_string
+from .lwoFields import SURF_FIELDS, decode, set_envelopes, set_field
 
 
 class _obj_surf3(_obj_surf):
@@ -23,10 +15,10 @@ class _obj_surf3(_obj_surf):
         "lumi_colr",
         "nodes",
     )
+    DETAILS = (*_obj_surf.DETAILS, "base_values")
 
     def __init__(self):
         super().__init__()
-        self.angle = 0.0  # Surface Smoothing angle
         self.side = 0
         self.material = None  # Type of the material node, "Standard" etc.
         # Values that only the physically based materials have, otherwise None
@@ -34,6 +26,8 @@ class _obj_surf3(_obj_surf):
         self.metallic = None
         self.lumi_colr = None  # Luminous Color
         self.nodes = None
+        # Values that are kept outside the nodes, by block name: {"COLR": ...}
+        self.base_values = {}
 
 
 class LWO3(LWO2):
@@ -92,6 +86,7 @@ class LWO3(LWO2):
     # The names above could have a different meaning in any other material.
     OTHER = {"Color": ("colr", "COLR"), "Normal": (None, "NORM")}
     COLORS = ("colr", "lumi_colr")
+    IMAGE_PARAMETERS = (b"IOPC", b"ISCL", b"IPOS", b"IROT", b"IFAL")
 
     # The clips inside image nodes have no ID, they are given one from here.
     FIRST_NODE_CLIP = 0x1000000
@@ -100,93 +95,50 @@ class LWO3(LWO2):
         super().__init__(*args, **kwargs)
         self.file_types = [b"LWO3"]
 
-    def read_clip_path(self, form):
-        """Return the path of the image in a clip, or None."""
-        for b in form:
-            if b.name in (b"STIL", b"UDIM"):
-                return b.value.string
-            elif b"ISEQ" == b.name:
-                # Use the first image of the sequence.
-                data = b.value.data
-                digits, _, _, _, start = struct.unpack(">BBhHh", data[:8])
-                prefix, offset = read_string(data, 10)
-                suffix = read_string(data, offset)[0]
-                return f"{prefix}{start:0{digits}d}{suffix}"
-        names = [b.name for b in form]
-        self.error(f"Unsupported Clip: {names}")
-        return None
-
     def read_clip(self, form):
-        """Read texture clip path"""
+        """Read an image, the path is what most code needs"""
         (c_id,) = form.value.unpack(">I")
-        path = self.read_clip_path(form)
-        if path is not None:
-            self.clips[c_id] = path
+        clip = self.read_clip_blocks(c_id, form)
+        self.clip_info[c_id] = clip
+        if clip.path is not None:
+            self.clips[c_id] = clip.path
 
-    def read_node_clip(self, form):
-        """Read the clip inside an image node, and return its ID."""
-        path = self.read_clip_path(form)
-        if path is None:
+    def add_node_clip(self, clip):
+        """Return the ID of the clip inside an image node, or None."""
+        if clip.path is None:
             return None
         for c_id in self.clips:
-            if path == self.clips[c_id]:
+            if clip.path == self.clips[c_id]:
                 return c_id
         c_id = max([self.FIRST_NODE_CLIP - 1, *self.clips]) + 1
-        self.clips[c_id] = path
+        clip.index = c_id
+        self.clip_info[c_id] = clip
+        self.clips[c_id] = clip.path
         return c_id
-
-    def read_position(self, form):
-        """Read the placement of a texture."""
-        p = _surf_position()
-        for b in form:
-            if b"CNTR" == b.name:
-                p.cntr = b.value.unpack(">fffh")
-            elif b"SIZE" == b.name:
-                p.size = b.value.unpack(">fffh")
-            elif b"ROTA" == b.name:
-                p.rota = b.value.unpack(">fffh")
-            elif b"FALL" == b.name:
-                p.fall = b.value.unpack(">hfffh")
-            elif b"OREF" == b.name:
-                p.oref = b.string
-            elif b"CSYS" == b.name:
-                (p.csys,) = b.unpack(">h")
-        return p
 
     def read_texture(self, form, name):
         """Read one texture layer, the BLOK of a surface attribute."""
         texture = _surf_texture()
-        texture.channel = name
         for b in form:
-            if b.name in (b"IMAP", b"PROC", b"GRAD", b"SHDR"):
-                texture.type = b.name.decode("ascii")
-                for h in b:
-                    if b"OPAC" == h.name:
-                        texture.opactype, texture.opac = h.value.unpack(">Hf")
-                    elif b"ENAB" == h.name:
-                        (texture.enab,) = h.unpack(">H")
-                    elif b"NEGA" == h.name:
-                        (texture.nega,) = h.unpack(">H")
-            elif b"TMAP" == b.name:
-                texture.position = self.read_position(b)
-            elif b"IMAG" == b.name:
-                (texture.clipid,) = b.unpack(">H")
-            elif b"PROJ" == b.name:
-                (texture.projection,) = b.unpack(">H")
-            elif b"AXIS" == b.name:
-                (texture.axis,) = b.unpack(">H")
-            elif b"VMAP" == b.name:
-                texture.uvname = b.string
-            elif b"FUNC" == b.name:  # This is the procedural
-                texture.func = b.value.string
+            texture.raw.append(b)
+            if b.name in self.TEXTURE_TYPES:
+                self.read_texture_header(texture, b, b)
             else:
-                self.debug(f"Unimplemented Texture Block: {b.name}")
+                self.read_texture_block(texture, b)
+        texture.channel = name
         return texture
 
     def read_attribute(self, form, node):
         """Read one named attribute, its value and its texture layers."""
         name = form.find(b"NAME").string
         valu = form.find(b"VALU")
+        for b in form:
+            if b"FLAG" == b.name:
+                (node.flags[name],) = b.unpack(">I")
+            elif b"TAG " == b.name:
+                tag, offset = read_string(b.data)
+                value = read_string(b.data, offset)[0]
+                node.tags.setdefault(name, {})[tag] = value
         if valu is None:
             return
 
@@ -218,10 +170,12 @@ class LWO3(LWO2):
             elif b.is_form:
                 self.read_attributes(b, node)
 
-    def read_image_value(self, form):
-        """Return the floats of an image node setting, and its envelope."""
-        data = form.find(b"VPRM").find(b"VPVL").value.data
-        return struct.unpack(f">{len(data) // 4}fh", data)
+    def read_node_data(self, form, node):
+        super().read_node_data(form, node)
+        if node.name in ("Image", "NormalMap"):
+            self.read_image(form, node)
+        else:
+            self.read_attributes(form, node)
 
     def read_image(self, form, node):
         """
@@ -232,13 +186,35 @@ class LWO3(LWO2):
         texture = _surf_texture()
         p = texture.position
         for b in form:
+            texture.raw.append(b)
+            name = b.name.decode("ascii", "replace")
+            parameter = self.read_parameter(b)
+            if parameter is not None:
+                self.add_setting(texture, name, parameter)
+                values, envelope = parameter
+                # The placement of a texture ends with an envelope index, all
+                # of them are in the envelopes of the texture.
+                index = 0
+                if envelope is not None:
+                    first = envelope[0] if isinstance(envelope, tuple) else envelope
+                    index = getattr(first, "index", first)
+            elif b.is_form and b.name in self.IMAGE_PARAMETERS:
+                continue  # Not understood, it's only kept as raw data
+            elif b.name in (b"IREF", b"IUVI"):
+                texture.settings[name] = b.string
+            elif 4 == len(b.data) and not b.is_form:
+                (texture.settings[name],) = b.unpack(">I")
+            elif not b.is_form:
+                texture.settings[name] = b.data
+
             if b"IIMG" == b.name:
                 clip = b.find(b"CLIP")
                 if clip is not None:
-                    texture.clipid = self.read_node_clip(clip)
+                    texture.clip = self.read_clip_blocks(None, clip)
+                    texture.clipid = self.add_node_clip(texture.clip)
                     node.image = texture
             elif b"IOPC" == b.name:
-                texture.opac = self.read_image_value(b)[0]
+                (texture.opac,) = values
             elif b"IINV" == b.name:
                 (texture.nega,) = b.unpack(">I")
             elif b"IMAP" == b.name:
@@ -246,98 +222,19 @@ class LWO3(LWO2):
             elif b"IAXS" == b.name:
                 (texture.axis,) = b.unpack(">I")
             elif b"ISCL" == b.name:
-                p.size = self.read_image_value(b)
+                p.size = (*values, index)
             elif b"IPOS" == b.name:
-                p.cntr = self.read_image_value(b)
+                p.cntr = (*values, index)
             elif b"IROT" == b.name:
-                p.rota = self.read_image_value(b)
+                p.rota = (*values, index)
             elif b"IFAL" == b.name:
-                p.fall = (0,) + self.read_image_value(b)
+                p.fall = (0, *values, index)
             elif b"IREF" == b.name:
                 p.oref = b.string
             elif b"IWRL" == b.name:
                 (p.csys,) = b.unpack(">I")
             elif b"IUVI" == b.name:
                 texture.uvname = b.string
-
-    def read_node_tags(self, form, node):
-        t = _obj_nodeTag()
-        for b in form:
-            if b"NRNM" == b.name:  # RealName
-                t.realname = b.string
-            elif b"NNME" == b.name:  # Name
-                t.name = b.string
-            elif b"NCRD" == b.name:  # Coordinates
-                t.coords = b.unpack(">ii")
-            elif b"NMOD" == b.name:  # Mode
-                (t.mode,) = b.unpack(">I")
-            elif b"NDTA" == b.name:  # Data
-                if node.name in ("Image", "NormalMap"):
-                    self.read_image(b, node)
-                else:
-                    self.read_attributes(b, node)
-            elif b"NPRW" == b.name:  # Preview
-                t.preview = b.string
-            elif b"NCOM" == b.name:  # Comment
-                t.comment = b.string
-            elif b"NPLA" == b.name:  # Placement
-                (t.placement,) = b.unpack(">I")
-        node.tag = t
-
-    def read_node_root(self, form):
-        t = _obj_nodeRoot()
-        for b in form:
-            if b"NLOC" == b.name:  # Location
-                t.loc = b.unpack(">II")
-            elif b"NZOM" == b.name:  # Zoom
-                (t.zoom,) = b.unpack(">f")
-            elif b"NSTA" == b.name:  # Disabled
-                t.disabled = bool(b.unpack(">H")[0])
-        return t
-
-    def read_node_servers(self, form):
-        """Read the nodes, each one is a server name followed by its tags."""
-        servers = []
-        for b in form:
-            if b"NSRV" == b.name:
-                node = _obj_nodeserver()
-                node.name = b.string
-                servers.append(node)
-            elif b"NTAG" == b.name and servers:
-                self.read_node_tags(b, servers[-1])
-        return servers
-
-    def read_node_connections(self, form):
-        """Read the links between nodes, each one starts with an INME."""
-        connections = []
-        for b in form:
-            if b"INME" == b.name:  # NodeName
-                connections.append(_obj_nodeName())
-                connections[-1].name = b.string
-            elif not connections:
-                continue
-            elif b"IINM" == b.name:  # InputName
-                connections[-1].inputname = b.string
-            elif b"IINN" == b.name:  # InputNodeName
-                connections[-1].inputnodename = b.string
-            elif b"IONM" == b.name:  # InputOutputName
-                connections[-1].inputoutputname = b.string
-        return connections
-
-    def read_nodes(self, form):
-        n = _obj_node()
-        for b in form:
-            if b"NVER" == b.name:
-                (n.version,) = b.unpack(">I")
-            elif b"NROT" == b.name:
-                n.root = self.read_node_root(b)
-            elif b"NNDS" == b.name:
-                n.servers = self.read_node_servers(b)
-            elif b"NCON" == b.name:
-                n.connections = self.read_node_connections(b)
-            else:
-                self.debug(f"Unimplemented Node Block: {b.name}")
-        return n
 
     def add_image(self, surf, connection, channel):
         """Add the image at the other end of a connection as a texture."""
@@ -394,19 +291,31 @@ class LWO3(LWO2):
 
         surf = _obj_surf3()
         for b in form:
+            surf.raw.append(b)
             if ANON == b.name:
-                # This also holds the source name, which isn't used...yet.
-                surf.name = b.string or surf.name
+                name, offset = read_string(b.data)
+                surf.name = name or surf.name
+                surf.source_name = read_string(b.data, offset)[0]
             elif b"NODS" == b.name:
                 surf.nodes = self.read_nodes(b)
-            elif b"SMAN" == b.name:
-                (surf.angle,) = b.unpack(">f")
-                surf.smooth = surf.angle > 0.0
-            elif b"SIDE" == b.name:
-                (surf.side,) = b.unpack(">H")
-            else:
-                self.debug(f"Unimplemented Surface Block: {b.name}")
+            elif b.name in self.SURF_VALUES and b"SMAN" != b.name:
+                # These are next to the nodes in some files. A material node
+                # that is connected is used instead.
+                _, layout = self.SURF_VALUES[b.name]
+                base = b.name.decode("ascii")
+                surf.base_values[base], envelopes = decode(block_data(b), layout)
+                set_envelopes(surf, b.name, envelopes)
+            elif not (
+                set_field(surf, b.name, block_data(b), {b"SMAN": ("angle", "f")})
+                or set_field(surf, b.name, block_data(b), SURF_FIELDS)
+            ):
+                self.debug(f"Surface Block kept as raw data: {b.name}")
+        surf.smooth = surf.angle > 0.0
 
+        if surf.nodes is None or surf.nodes.material is None:
+            for name, value in surf.base_values.items():
+                if value is not None:
+                    setattr(surf, self.SURF_VALUES[name.encode()][0], value)
         if surf.nodes is not None:
             self.apply_material(surf)
         self.surfs[surf.name] = surf
@@ -419,11 +328,13 @@ class LWO3(LWO2):
             elif b"CLIP" == form.name:
                 self.read_clip(form)
             elif b"ENVL" == form.name:
-                self.debug(f"Unimplemented FORM: {form.name}")
+                (index,) = form.value.unpack(">H")
+                self.envelopes[index] = self.read_envelope(index, form)
             else:
-                self.error(f"Unsupported FORM: {form.name}")
+                self.raw.append(form)
+                self.debug(f"FORM kept as raw data: {form.name}")
         elif b"OTAG" == self.chunkname:
             tag = read_string(self.bytes, 4)[0]
-            self.debug(f"Unimplemented Chunk: {self.chunkname} {tag}")
+            self.object_tags.append((self.bytes[:4].decode("ascii").strip(), tag))
         else:
             super().mapping_tags()

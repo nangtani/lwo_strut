@@ -82,6 +82,31 @@ The LWOB, LWLO, LWO2 and LWO3 formats are read. For LWO3 the surface values and 
              ('clips', ({},)),
              ('images', ([],))])
 
+## Reading everything
+
+The parser reads all that is in a file, and leaves it to the importer to use what it needs.
+Values are `None` when the file doesn't have them.
+
+    surf = x.surfs["Default"]
+    surf.side, surf.angle, surf.clrh      # Surface options
+    surf.nodes                            # The node network
+    surf.envelopes                        # {"COLR": 3}, an index into x.envelopes
+
+    for texture in surf.texture_blocks:   # Textures and shaders, in file order
+        texture.channel, texture.type
+        texture.wrap, texture.wrpw        # Image wrap, and number of repeats
+        texture.fkey, texture.ikey        # The keys of a gradient
+        texture.func, texture.func_data   # A procedural, and its parameters
+
+    x.clip_info[1].brit                   # Changes made to an image
+    x.layers[0].pol_tags["PART"]          # Tags other than surfaces
+    x.layers[0].vmaps                     # Vertex maps of any other type
+
+The `dict` of an object has the basic values, and `details` has all of them.
+Surfaces, textures, nodes, clips and envelopes also have a `raw` list, with every block as it is in the file.
+Chunks that aren't understood are in the `raw` list of the object.
+The attribute that each block is kept in is listed in `lwo_strut/lwoFields.py`.
+
 To run pytest:
 
     export PYTHONPATH=`pwd`

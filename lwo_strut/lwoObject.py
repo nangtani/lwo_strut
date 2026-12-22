@@ -76,6 +76,30 @@ class lwoObject:
     @property
     def images(self):
         return self.lwo.images
+
+    @property
+    def clip_info(self):
+        return self.lwo.clip_info
+
+    @property
+    def envelopes(self):
+        return self.lwo.envelopes
+
+    @property
+    def object_tags(self):
+        return self.lwo.object_tags
+
+    @property
+    def description(self):
+        return self.lwo.description
+
+    @property
+    def comment(self):
+        return self.lwo.comment
+
+    @property
+    def raw(self):
+        return self.lwo.raw
         
         
     def __eq__(self, x):
