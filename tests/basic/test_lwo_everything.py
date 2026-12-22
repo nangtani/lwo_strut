@@ -380,6 +380,32 @@ def test_polygon_flags(tmp_path):
     assert y.pol_flags == {}
 
 
+def test_lwob_polygon_surfaces(tmp_path, caplog):
+    x = read(
+        write_lwo(
+            tmp_path / "x.lwo",
+            b"LWOB",
+            block(b"SRFS", b"a\0b\0"),
+            block(b"PNTS", bytes(4 * 12)),
+            block(
+                b"POLS",
+                # The second one has a detail polygon, the third has no surface.
+                struct.pack(">5h", 3, 0, 1, 2, 2)
+                + struct.pack(">5h", 3, 1, 2, 3, -1)
+                + struct.pack(">6h", 1, 3, 0, 1, 3, 2)
+                + struct.pack(">5h", 3, 0, 2, 3, 0),
+            ),
+            block(b"PCHS", struct.pack(">6h", 4, 0, 1, 2, 3, 1)),
+        )
+    )
+    y = x.layers[0]
+    assert y.pols == [[2, 1, 0], [3, 2, 1], [3, 2, 0], [3, 2, 1, 0]]
+    assert y.surf_tags == {1: [0], 0: [1, 3]}
+    assert y.other_pols == {"DETAIL": [(0, [3, 1, 0])]}
+    assert y.other_tags == {("DETAIL", "SURF"): {0: 1}}
+    assert "Polygon 2 has no surface" in caplog.text
+
+
 def test_lwob_textures(tmp_path):
     surf = block(
         b"SURF",
