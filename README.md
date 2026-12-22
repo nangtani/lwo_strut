@@ -8,7 +8,9 @@ This is a python only parser of the Lightwave format LWO.  This code was origina
 
 The subsequent conversion into a blender format has been excised so there is no requirement on the bpy module. 
 
-This code can be run on a standard python install, starting from 3.6. Please refer to the CI session to see it in operation.
+This code can be run on a standard python install, and is tested from 3.8 to 3.13. Please refer to the CI session to see it in operation.
+
+The LWOB, LWLO, LWO2 and LWO3 formats are read. For LWO3 the surface values and textures come from the "Standard" material node. For any other material only the color is copied to the surface, its remaining values are kept in `surf.nodes`.
 
     from lwo_strut.lwoObject import lwoObject
     

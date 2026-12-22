@@ -1,14 +1,25 @@
-from .lwoBase import LWOBase, _lwo_base, _obj_layer, _obj_surf, _surf_texture, _surf_position
-from .lwoBase import _obj_node, _obj_nodeRoot, _obj_nodeserver, _obj_nodeName, _obj_nodeTag
+from .lwoBase import LWOBase, _obj_layer, _obj_surf, _surf_texture, _surf_position
 
 class LWO2(LWOBase):
     """Read version 2 file, LW 6+."""
+
+    # Chunks that belong to the layer before them.
+    LAYER_CHUNKS = (
+        b"PNTS",
+        b"BBOX",
+        b"VMPA",
+        b"VMAP",
+        b"VMAD",
+        b"POLS",
+        b"PTAG",
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.file_types = [b"LWO2"]
         self.last_pols_count = 0
         self.just_read_bones = False
+        self.handle_layer = True
 
     def read_vx(self):
         """Read a variable-length index."""
@@ -37,8 +48,10 @@ class LWO2(LWOBase):
         new_layr = _obj_layer()
         new_layr.index, flags = self.unpack(">HH")
 
-        if flags > 0 and not self.ch.load_hidden:
-            return False
+        # The chunks that follow belong to this layer, skip them too.
+        self.handle_layer = not (flags > 0 and not self.ch.load_hidden)
+        if not self.handle_layer:
+            return
 
         self.info("Reading Object Layer")
         pivot = self.unpack(">fff")
@@ -418,114 +431,6 @@ class LWO2(LWOBase):
                 self.layers[-1].surf_tags[sid] = []
             self.layers[-1].surf_tags[sid].append(pid + abs_pid)
 
-    def read_node_tags(self, length):
-        t = _obj_nodeTag()
-        slength = self.offset + length
-        while self.offset < slength:
-            b = self.read_block()
-            if b"NRNM" == b.name: # RealName
-                t.realname = self.read_lwostring()
-            elif b"NNME" == b.name: # Name
-                t.name = self.read_lwostring()
-            elif b"NCRD" == b.name: # Coordinates
-                t.coords = b.values
-            elif b"NMOD" == b.name: # Mode
-                t.mode = b.values[0]
-            elif b"NDTA" == b.name: # Data
-                pass
-            elif b"NPRW" == b.name: # Preview
-                t.preview = self.read_lwostring()
-            elif b"NCOM" == b.name: # Comment
-                t.comment = self.read_lwostring()
-            elif b"NPLA" == b.name: # Placement
-                t.placement = b.values[0]
-            elif b"NSEL" == b.name: # 
-                pass
-            else:  # pragma: no cover 
-                self.error(f"Unsupported Block: {b.name}")    
-            self.offset = b.skip
-        #print(t)
-        return t
-    
-    def read_node_root(self, length):
-        t = _obj_nodeRoot()
-        slength = self.offset + length
-        while self.offset < slength:
-            b = self.read_block()
-            if b"NLOC" == b.name: # Location
-                #t.loc = self.unpack(">II")
-                t.loc = b.values
-            elif b"NZOM" == b.name: # Zoom 
-                #(t.zoom,) = self.unpack(">f")
-                t.zoom = b.values[0]
-            elif b"NSTA" == b.name: # Disabled
-                #t.disabled = bool(self.unpack("H")[0])
-                t.disabled = bool(b.values[0])
-            else:  # pragma: no cover 
-                self.error(f"Unsupported Block: {b.name}")    
-            self.offset = b.skip
-        return t
-
-    def read_node_setup(self, length):
-        t = _obj_nodeserver()
-        slength = self.offset + length
-        
-        while self.offset < slength:
-            b = self.read_block()
-            if b"NSRV" == b.name: # Server
-                t.name = self.read_lwostring()
-            elif b"NTAG" == b.name: # Node Tags
-                t.tag = self.read_node_tags(b.length)
-            else:  # pragma: no cover 
-                self.error(f"Unsupported Block: {b.name}")    
-            self.offset = b.skip
-        return t
-    
-    def read_node_connections(self, length):
-        t = _obj_nodeName()
-        slength = self.offset + length
-        while self.offset < slength:
-            b = self.read_block()
-            s = self.read_lwostring()
-            
-            if b"INME" == b.name: # NodeName 
-                t.name = s
-            elif b"IINM" == b.name: # InputName
-                t.inputname = s
-            elif b"IINN" == b.name: # InputNodeName
-                t.inputnodename = s
-            elif b"IONM" == b.name: # InputOutputName
-                t.inputoutputname = s
-            else:  # pragma: no cover 
-                self.error(f"Unsupported Block: {b.name}")    
-            self.offset = b.skip
-        return t
-
-    def read_nodes(self, length):
-        n = _obj_node()
-        slength = self.offset + length
-        while self.offset < slength:
-            b = self.read_block()
-            
-            if b"NVER" == b.name:
-                n.version = b.values[0]
-                #n.version = 0
-            elif b"NROT" == b.name:
-                n.root = self.read_node_root(b.length)
-            elif b"NNDS" == b.name:
-                n.server = self.read_node_setup(b.length)
-            elif b"NCON" == b.name: 
-                n.connections = self.read_node_connections(b.length)
-            else: # pragma: no cover
-                self.error(f"Node Unsupported Block: {b.name}")
-            
-            if not self.offset == b.skip:
-                self.debug(f"Skip issue: {b.name} {self.offset} {b.skip}")                                
-            
-            self.offset = b.skip
-
-        return n
-
     def read_surf(self):
         """Read the object's surface data."""
         if len(self.surfs) == 0:
@@ -619,8 +524,8 @@ class LWO2(LWOBase):
                     surf.textures[texture.channel].append(texture)
             elif b"VERS" == b.name:  # pragma: no cover
                 self.debug(f"Unimplemented SubChunk: {b.name}")
-            elif b"NODS" == b.name:
-                self.read_nodes(b.length)
+            elif b"NODS" == b.name:  # pragma: no cover
+                self.debug(f"Unimplemented SubChunk: {b.name}")
             elif b"GVAL" == b.name:  # pragma: no cover
                 self.debug(f"Unimplemented SubChunk: {b.name}")
             elif b"NVSK" == b.name:  # pragma: no cover
@@ -681,24 +586,8 @@ class LWO2(LWOBase):
         self.surfs[surf.name] = surf
 
     def mapping_tags(self):
-        if b"FORM" == self.chunkname:
-            (tag_type,) = self.unpack("4s")
-            self.offset += 8
-            if tag_type == b"SURF":
-                self.read_surf()
-            elif tag_type == b"CLIP":
-                self.read_clip()
-            else:
-                self.error(f"Unsupported tag_type: {tag_type}")
-                self.rootchunk.skip()
-        elif b"OTAG" == self.chunkname:
-            #print(self.bytes[self.offset:])
-            self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-            (otag_type,) = self.unpack("4s")
-            s = self.read_lwostring()
-            self.debug(f"{otag_type} {s}")  
-            self.rootchunk.skip()
-
+        if not self.handle_layer and self.chunkname in self.LAYER_CHUNKS:
+            self.debug(f"Hidden Layer, skipping: {self.chunkname}")
         elif b"TAGS" == self.chunkname:
             self.read_tags()
         elif b"LAYR" == self.chunkname:
@@ -722,16 +611,12 @@ class LWO2(LWOBase):
                 self.read_normmap()
             elif vmap_type == b"PICK": # pragma: no cover
                 self.debug(f"Unimplemented vmap_type: {vmap_type}")
-                self.rootchunk.skip()
             elif vmap_type == b"MBAL": # pragma: no cover
                 self.debug(f"Unimplemented vmap_type: {vmap_type}")
-                self.rootchunk.skip()
             elif vmap_type == b"MNVW": # pragma: no cover
                 self.debug(f"Unimplemented vmap_type: {vmap_type}")
-                self.rootchunk.skip()
             else: # pragma: no cover
                 self.error(f"Skipping vmap_type: {vmap_type}")
-                self.rootchunk.skip()
 
         elif b"VMAD" == self.chunkname:
             (vmad_type,) = self.unpack("4s")
@@ -747,16 +632,12 @@ class LWO2(LWOBase):
                 self.read_normal_vmad()
             elif vmad_type == b"MORF": # pragma: no cover
                 self.debug(f"Unimplemented vmad_type: {vmad_type}")
-                self.rootchunk.skip()
             elif vmad_type == b"MNVW": # pragma: no cover
                 self.debug(f"Unimplemented vmad_type: {vmad_type}")
-                self.rootchunk.skip()
             elif vmad_type == b"APSL": # pragma: no cover
                 self.debug(f"Unimplemented vmad_type: {vmad_type}")
-                self.rootchunk.skip()
             else: # pragma: no cover
                 self.error(f"Unsupported vmad_type: {vmad_type}")
-                self.rootchunk.skip()
 
         elif b"POLS" == self.chunkname:
             (face_type,) = self.unpack("4s")
@@ -773,22 +654,17 @@ class LWO2(LWOBase):
                 self.just_read_bones = True
             elif face_type == b"CURV": # pragma: no cover
                 self.debug(f"Unimplemented face_type: {face_type}")
-                self.rootchunk.skip()
             elif face_type == b"PTCL": # pragma: no cover
                 self.debug(f"Unimplemented face_type: {face_type}")
-                self.rootchunk.skip()
             else: # pragma: no cover
                 self.error(f"Unsupported face_type: {face_type}")
-                self.rootchunk.skip()
 
         elif b"PTAG" == self.chunkname:
             (tag_type,) = self.unpack("4s")
-#             if tag_type == b"SURF" and not self.just_read_bones:
-#                 # Ignore the surface data if we just read a bones chunk.
-#                 self.read_surf_tags()
             if tag_type == b"SURF":
                 # Ignore the surface data if we just read a bones chunk.
-                self.read_surf_tags()
+                if not self.just_read_bones:
+                    self.read_surf_tags()
 
             elif tag_type == b"BNUP":
                 self.read_bone_tags("BNUP")
@@ -799,41 +675,20 @@ class LWO2(LWOBase):
                 #(r, g, b) = self.unpack(">fff")
                 #print(r, g, b)
                 self.debug(f"Unimplemented tag_type: {tag_type}") 
-                self.rootchunk.skip()
             elif tag_type == b"PART":   # pragma: no cover
                 #print(self.bytes[self.offset-4:self.offset+12])
                 self.debug(f"Unimplemented tag_type: {tag_type}")
-                self.rootchunk.skip()
-            
-#             elif self.ch.skel_to_arm:
-#                 if tag_type == b"BNUP":
-#                     self.read_bone_tags("BNUP")
-#                 elif tag_type == b"BONE":
-#                     self.read_bone_tags("BONE")
-#                 else:
-#                     self.error(f"Skipping tag: {tag_type}")
-#                     self.rootchunk.skip()
-#            
-#             elif tag_type == b"BNUP":
-#                 self.rootchunk.skip()
-#             elif tag_type == b"BONE":
-#                 self.rootchunk.skip()
-            
+
             elif tag_type == b"BNWT":  # pragma: no cover
                 self.debug(f"Unimplemented tag_type: {tag_type}")  
-                self.rootchunk.skip()
             elif tag_type == b"SKCL":  # pragma: no cover
                 self.debug(f"Unimplemented tag_type: {tag_type}")  
-                self.rootchunk.skip()
             elif tag_type == b"SKID":  # pragma: no cover
                 self.debug(f"Unimplemented tag_type: {tag_type}")  
-                self.rootchunk.skip()
             elif tag_type == b"TXUV":  # pragma: no cover
                 self.debug(f"Unimplemented tag_type: {tag_type}")  
-                self.rootchunk.skip()
             else:  # pragma: no cover
                 self.error(f"Unsupported tag_type: {tag_type}")
-                self.rootchunk.skip()
         elif b"SURF" == self.chunkname:
             self.read_surf()
         elif b"CLIP" == self.chunkname:
@@ -843,20 +698,8 @@ class LWO2(LWOBase):
             self.layers[-1].bbox[1] = self.unpack(">fff")
         elif b"VMPA" == self.chunkname:  # pragma: no cover
             self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-            self.rootchunk.skip()
-        elif b"PNTS" == self.chunkname:  # pragma: no cover
-            self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-            self.rootchunk.skip()
-        elif b"POLS" == self.chunkname:  # pragma: no cover
-            self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-            self.rootchunk.skip()
-        elif b"PTAG" == self.chunkname:  # pragma: no cover
-            self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-            self.rootchunk.skip()
         elif b"ENVL" == self.chunkname:  # pragma: no cover
             self.debug(f"Unimplemented Chunk: {self.chunkname}")  
-            self.rootchunk.skip()
         else:  # pragma: no cover
             self.error(f"Skipping Chunk: {self.chunkname}")       
-            self.rootchunk.skip()
  

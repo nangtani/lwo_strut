@@ -82,7 +82,7 @@ class LWO1(LWOBase):
         self.info("Reading Object Layer")
         layr_name = self.read_lwostring()
         
-        if self.chunklength > 2 and layr_name != "noname":
+        if len(layr_name) > 1 and layr_name != "noname":
             new_layr.name = layr_name
         else:
             new_layr.name = f"Layer {new_layr.index}"
@@ -279,12 +279,10 @@ class LWO1(LWOBase):
             self.last_pols_count = self.read_pols()
             self.layers[-1].has_subds = True
         elif b"PTAG" == self.chunkname:
-            #(tag_type = ("4s")
-            self.rootchunk.skip()
+            self.debug(f"Unimplemented Chunk: {self.chunkname}")
         elif b"SURF" == self.chunkname:
             self.read_surf()
         else:
             # For Debugging \/.
             # if handle_layer:
             self.error(f"Skipping Chunk: {self.chunkname}")
-            self.rootchunk.skip()
