@@ -313,6 +313,22 @@ def test_clips_and_envelopes(tmp_path):
     assert x.description == "A ship"
 
 
+@pytest.mark.parametrize("version", [b"LWO2", b"LWO3"])
+def test_object_tags(tmp_path, version):
+    x = read(
+        write_lwo(
+            tmp_path / "x.lwo",
+            version,
+            block(b"OTAG", b"TXUVUVChannel_1\0"),
+            block(b"OTAG", b"AB  c\0"),
+            block(b"TAGS", b"a\0"),
+        )
+    )
+    assert x.object_tags == [("TXUV", "UVChannel_1"), ("AB", "c")]
+    assert x.tags == ["a"]
+    assert x.raw == []
+
+
 def test_vertex_maps_and_tags(tmp_path):
     x = read_lwo2(
         tmp_path,
