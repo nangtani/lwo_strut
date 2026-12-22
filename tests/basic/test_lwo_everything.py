@@ -246,6 +246,16 @@ def test_image_nodes(tmp_path):
     assert empty.image is None
 
 
+@pytest.mark.parametrize("state, disabled", [(0, True), (1, False)])
+def test_node_state(tmp_path, state, disabled):
+    lwo2 = surface(sub(b"NODS", sub(b"NROT", sub(b"NSTA", "H", state))))
+    root = form(b"NROT", block(b"NSTA", struct.pack(">H", state)))
+    lwo3 = form(b"SURF", block(ANON, b"a\0\0\0"), form(b"NODS", root))
+    for version, surf in ((b"LWO2", lwo2), (b"LWO3", lwo3)):
+        x = read(write_lwo(tmp_path / "x.lwo", version, surf))
+        assert x.surfs["a"].nodes.root.disabled is disabled
+
+
 def test_clips_and_envelopes(tmp_path):
     def clip(index, *blocks):
         return block(b"CLIP", struct.pack(">I", index) + b"".join(blocks))
