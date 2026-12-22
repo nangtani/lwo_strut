@@ -406,6 +406,27 @@ def test_lwob_polygon_surfaces(tmp_path, caplog):
     assert "Polygon 2 has no surface" in caplog.text
 
 
+def test_lwob_curves(tmp_path):
+    x = read(
+        write_lwo(
+            tmp_path / "x.lwo",
+            b"LWOB",
+            block(b"SRFS", b"a\0b\0"),
+            block(b"PNTS", bytes(4 * 12)),
+            block(
+                b"CRVS",
+                struct.pack(">6H", 3, 0, 1, 2, 2, 1)
+                + struct.pack(">5H", 2, 2, 3, 1, 2),
+            ),
+        )
+    )
+    y = x.layers[0]
+    assert y.pols == []
+    assert y.other_pols == {"CURV": [(0x0400, [0, 1, 2]), (0x0800, [2, 3])]}
+    assert y.other_tags == {("CURV", "SURF"): {0: 1, 1: 0}}
+    assert x.raw == []
+
+
 def test_lwob_textures(tmp_path):
     surf = block(
         b"SURF",
