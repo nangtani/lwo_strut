@@ -515,3 +515,15 @@ def test_values_outside_the_nodes(tmp_path):
     y = read(write_lwo(tmp_path / "x.lwo", b"LWO3", surf)).surfs["a"]
     assert y.colr == (1, 0.5, 0)
     assert y.base_values == {"COLR": (1, 0.5, 0)}
+
+
+def test_morphs_are_relative_to_the_pivot(tmp_path):
+    layer = block(b"LAYR", struct.pack(">HHfff", 0, 0, 10, 20, 30) + b"a\0")
+    points = block(b"PNTS", struct.pack(">3f", 10, 20, 30))
+    # Both morphs move the point by (1, 2, 3).
+    absolute = block(b"VMAP", b"SPOT\0\3a\0" + struct.pack(">H3f", 0, 11, 22, 33))
+    relative = block(b"VMAP", b"MORF\0\3r\0" + struct.pack(">H3f", 0, 1, 2, 3))
+    x = read_lwo2(tmp_path, layer, points, absolute, relative)
+    # Y and Z are swapped.
+    assert x.layers[0].pnts == [[0, 0, 0]]
+    assert x.layers[0].morphs == {"a": [[0, 1, 3, 2]], "r": [[0, 1, 3, 2]]}
