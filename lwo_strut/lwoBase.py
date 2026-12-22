@@ -16,33 +16,13 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-import re
-import chunk
 import struct
 import logging
 from pprint import pprint
 from collections import OrderedDict
 
+from .lwoChunk import read_file_chunks, read_string
 from .lwoLogger import LWOLogger
-
-def calc_read_length(x):
-    z = 0
-    h = re.findall(r"(\d?)(\w)", x.lower())
-    for g in h:
-        if '' == g[0]:
-            i = 1
-        else:
-            i = int(g[0])
-        j = g[1]
-        if 'b' == j or 's' == j or 'c' == j:
-            z += i*1
-        elif 'h' == j:
-            z += i*2
-        elif 'f' == j or 'l' == j or 'i' == j:
-            z += i*4
-        elif 'q' == j or 'd' == j:
-            z += i*8
-    return z
 
 
 class _lwo_base:
@@ -237,6 +217,7 @@ class _surf_texture(_lwo_base):
         self.func = None
         self.image = None
         self.nega = None
+        self.output = None  # For an LWO3 image node, the output that is used
 
     def lwoprint(self, indent=0):  # debug: no cover
         print(f"TEXTURE")
@@ -309,31 +290,55 @@ class _obj_nodeName(_lwo_base):
         return f"\n{self.name}\n{self.inputname}\n{self.inputnodename}\n{self.inputoutputname}"
     
 class _obj_nodeserver(_lwo_base):
+    """One node, with the attributes that were read from it by name."""
 
     __slots__ = (
         "name",
-        "tag", 
+        "tag",
+        "values",
+        "textures",
+        "image",
     )
     def __init__(self):
-        self.name = 0
+        self.name = ""
         self.tag = None
-    
-    def __str__(self):
-        return f"\n{self.name}\n{self.tag}"
+        self.values = {}
+        self.textures = {}
+        self.image = None  # The texture of an Image or NormalMap node
     
 class _obj_node(_lwo_base):
+    """The node network of a surface."""
 
     __slots__ = (
         "version",
         "root", 
-        "server",
+        "servers",
         "connections",
     )
     def __init__(self):
         self.version = 0
         self.root = None
-        self.server = None
-        self.connections = None
+        self.servers = []
+        self.connections = []
+
+    def find(self, name):
+        """Return the node with this name, or None."""
+        for node in self.servers:
+            if node.tag and node.tag.name == name:
+                return node
+        return None
+
+    @property
+    def material(self):
+        """
+        The node connected to the Material input of the Surface node.
+
+        Surfaces often hold other material nodes, that aren't connected.
+        """
+        for c in self.connections:
+            if "Surface" == c.name and "Material" == c.inputname:
+                return self.find(c.inputnodename)
+        return None
 
 class LWOBlock:
     def __init__(self):
@@ -348,45 +353,6 @@ class LWOBlock:
 class LWOBase:
     
     CMAP = {
-    #    b'FORM' : None,
-        b'VERS' : None,
-        b'NLOC' : ">II",
-        b'NZOM' : ">f",
-        b'NSTA' : ">H",
-        b'NVER' : ">I",
-        b'NNDS' : None,
-        b'NSRV' : None,
-        b'NRNM' : None,
-        b'NNME' : None,
-        b'NCRD' : ">ii",
-        b'NMOD' : ">I",
-        b'NDTA' : None,
-        b'NPRW' : None,
-        b'NCOM' : None,
-        b'NPLA' : ">I",
-        b'NTAG' : None,
-        b'NROT' : None,
-        b'NNDS' : None,
-        b'NCON' : None,
-        b'INME' : None,
-        b'IINM' : None,
-        b'IINN' : None,
-        b'IONM' : None,
-        b'SMAN' : ">f",
-        b'SIDE' : ">H",
-        b'NSEL' : None,
-        b'SSHN' : None,
-        b'ATTR' : None,
-        b'META' : None,
-        b'ENUM' : ">I",
-        b'ADAT' : None,
-        b'ENTR' : None,
-        b'NAME' : None,
-        b'FLAG' : ">I",
-        b'TAG ' : None,
-        #b'VALU' : ">II",
-        b'VALU' : None,
-
         b'CNTR' : ">fffh",
         b'SIZE' : ">fffh",
         b'ROTA' : ">fffh",
@@ -476,19 +442,10 @@ class LWOBase:
         self.images = []
         
         self.pnt_count = 0
-        
-        self.rootchunk = None
-        self.seek = 0
-
-        self.pnt_count = 0
 
         self.l = LWOLogger("LWO", loglevel)
         self.offset = 0
 
-#     def read_bytes(self):
-#         self.offset = 0
-#         return self.rootchunk.read()
-        
     def debug(self, msg):
          self.l.debug(msg)
         
@@ -505,7 +462,7 @@ class LWOBase:
             self.l.error(msg)
  
     def unpack(self, x):
-        read_length = calc_read_length(x)
+        read_length = struct.calcsize(x)
         y = struct.unpack(x, self.bytes[self.offset : self.offset + read_length])
         self.offset += read_length
         return y
@@ -518,32 +475,14 @@ class LWOBase:
         b.length = length
         b.skip = self.offset + b.length
         b.name = name
-        if not self.CMAP[name] is None:
+        if not self.CMAP.get(name) is None:
             b.values = self.unpack(self.CMAP[name])
         return b
     
-    def read_lwostring(self, length=None):
+    def read_lwostring(self):
         """Parse a zero-padded string."""
-        
-        if length is None:
-            raw_name = self.bytes[self.offset:]
-            i = raw_name.find(b"\0")
-            name_len = i + 1
-            if name_len % 2 == 1:  # Test for oddness.
-                name_len += 1
-
-            if i > 0:
-                # Some plugins put non-text strings in the tags chunk.
-                name = raw_name[0:i].decode("utf-8", "ignore")
-            else:
-                name = ""
-        else:
-            name_len = length
-            name = self.bytes[self.offset:self.offset+name_len-1].decode("utf-8", "ignore")
-        self.offset += name_len
-        self.chunkname  = name
-        self.chunklength = name_len
-        return self.chunkname
+        name, self.offset = read_string(self.bytes, self.offset)
+        return name
 
     def read_tags(self):
         """Read the object's Tags chunk."""
@@ -567,13 +506,6 @@ class LWOBase:
             self.pnt_count += 1
             self.layers[-1].pnts.append(pnts)
 
-    def parse_tags(self):
-        self.chunkname = self.rootchunk.chunkname
-        #self.bytes = self.read_bytes()
-        self.bytes = self.rootchunk.read()
-        self.offset = 0
-        self.mapping_tags()
-
     def read_lwo(self):
         self.f = open(self.filename, "rb")
         try:
@@ -592,10 +524,8 @@ class LWOBase:
         self.info(f"Importing LWO: {self.filename}")
         self.info(f"{self.file_type.decode('ascii')} Format")
 
-        while True:
-            try:
-                self.rootchunk = chunk.Chunk(self.f)
-            except EOFError:
-                break
-            self.parse_tags()
+        for self.chunkname, self.bytes in read_file_chunks(self.f, self.error):
+            self.offset = 0
+            self.mapping_tags()
+        self.f.close()
         del self.f
