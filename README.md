@@ -90,6 +90,7 @@ Values are `None` when the file doesn't have them.
     surf = x.surfs["Default"]
     surf.side, surf.angle, surf.clrh      # Surface options
     surf.nodes                            # The node network
+    surf.nodes.servers[0].image           # The texture of an Image node, None for other nodes
     surf.envelopes                        # {"COLR": 3}, an index into x.envelopes
 
     for texture in surf.texture_blocks:   # Textures and shaders, in file order
