@@ -4,7 +4,7 @@ import struct
 from .LWO2 import LWO2, block_data
 from .lwoBase import _obj_surf, _surf_texture
 from .lwoChunk import ANON, LWO3Block, read_string
-from .lwoFields import SURF_FIELDS, set_field
+from .lwoFields import SURF_FIELDS, decode, set_envelopes, set_field
 
 
 class _obj_surf3(_obj_surf):
@@ -15,6 +15,7 @@ class _obj_surf3(_obj_surf):
         "lumi_colr",
         "nodes",
     )
+    DETAILS = (*_obj_surf.DETAILS, "base_values")
 
     def __init__(self):
         super().__init__()
@@ -25,6 +26,8 @@ class _obj_surf3(_obj_surf):
         self.metallic = None
         self.lumi_colr = None  # Luminous Color
         self.nodes = None
+        # Values that are kept outside the nodes, by block name: {"COLR": ...}
+        self.base_values = {}
 
 
 class LWO3(LWO2):
@@ -83,6 +86,7 @@ class LWO3(LWO2):
     # The names above could have a different meaning in any other material.
     OTHER = {"Color": ("colr", "COLR"), "Normal": (None, "NORM")}
     COLORS = ("colr", "lumi_colr")
+    IMAGE_PARAMETERS = (b"IOPC", b"ISCL", b"IPOS", b"IROT", b"IFAL")
 
     # The clips inside image nodes have no ID, they are given one from here.
     FIRST_NODE_CLIP = 0x1000000
@@ -188,8 +192,14 @@ class LWO3(LWO2):
             if parameter is not None:
                 self.add_setting(texture, name, parameter)
                 values, envelope = parameter
-                # The placement of a texture ends with an envelope index.
-                index = getattr(envelope, "index", envelope) or 0
+                # The placement of a texture ends with an envelope index, all
+                # of them are in the envelopes of the texture.
+                index = 0
+                if envelope is not None:
+                    first = envelope[0] if isinstance(envelope, tuple) else envelope
+                    index = getattr(first, "index", first)
+            elif b.is_form and b.name in self.IMAGE_PARAMETERS:
+                continue  # Not understood, it's only kept as raw data
             elif b.name in (b"IREF", b"IUVI"):
                 texture.settings[name] = b.string
             elif 4 == len(b.data) and not b.is_form:
@@ -288,6 +298,13 @@ class LWO3(LWO2):
                 surf.source_name = read_string(b.data, offset)[0]
             elif b"NODS" == b.name:
                 surf.nodes = self.read_nodes(b)
+            elif b.name in self.SURF_VALUES and b"SMAN" != b.name:
+                # These are next to the nodes in some files. A material node
+                # that is connected is used instead.
+                _, layout = self.SURF_VALUES[b.name]
+                base = b.name.decode("ascii")
+                surf.base_values[base], envelopes = decode(block_data(b), layout)
+                set_envelopes(surf, b.name, envelopes)
             elif not (
                 set_field(surf, b.name, block_data(b), {b"SMAN": ("angle", "f")})
                 or set_field(surf, b.name, block_data(b), SURF_FIELDS)
@@ -295,6 +312,10 @@ class LWO3(LWO2):
                 self.debug(f"Surface Block kept as raw data: {b.name}")
         surf.smooth = surf.angle > 0.0
 
+        if surf.nodes is None or surf.nodes.material is None:
+            for name, value in surf.base_values.items():
+                if value is not None:
+                    setattr(surf, self.SURF_VALUES[name.encode()][0], value)
         if surf.nodes is not None:
             self.apply_material(surf)
         self.surfs[surf.name] = surf

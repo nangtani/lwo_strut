@@ -668,40 +668,58 @@ class LWO2(LWOBase):
     def read_parameter(self, b):
         """
         Return (values, envelope) of a node setting, or None if it isn't
-        stored as a parameter. The envelope is None if it doesn't have one,
-        and its index if the node doesn't hold the envelope itself.
+        stored as a parameter.
+
+        The envelope is None if there isn't one. It is the envelope itself if
+        the node holds it, otherwise a tuple with the index of the envelope of
+        each value.
         """
         if b.is_form:
             vprm = b.find(b"VPRM")
             vpvl = vprm and vprm.find(b"VPVL")
-            blocks = list(vpvl or [])
-            data = blocks[0].data if blocks else None
+            first, *blocks = list(vpvl or []) or [None]
+            data = first and first.data
         elif b"VPRM" == b.data[:4]:
             # There are two numbers before the block with the values.
             vpvl = LWOBlock(b"VPRM", b.find(b"VPRM").data[8:]).find(b"VPVL")
             data = vpvl and vpvl.data
             blocks = []
-            if data:
-                end = data.find(b"ENVL")
-                if end >= 0:
-                    blocks = [None, *LWOBlock(b"VPVL", data[end:])]
-                    data = data[:end]
+            if data and b"ENVL" in data:
+                end = data.index(b"ENVL")
+                blocks = list(LWOBlock(b"VPVL", data[end:]))
+                data = data[:end]
         else:
             return None
         if not data:
             return None
 
-        *values, envelope = struct.unpack(f">{len(data) // 4}fH", data)
-        for e in blocks[1:]:
+        envelopes = []
+        for e in blocks:
             if b"ENVL" != e.name:
                 continue
             if e.is_form:
-                index, form = e.value.unpack(">H")[0], e
+                (index,) = e.value.unpack(">H")
+                envelopes.append(self.read_envelope(index, e))
             else:
                 index, offset = read_vx(e.data, 0)
                 form = LWOBlock(b"ENVL", e.data[offset:])
-            envelope = self.read_envelope(index, form)
-        return tuple(values), envelope or None
+                envelopes.append(self.read_envelope(index, form))
+
+        # The values are followed by a flag, that says if there are envelopes.
+        # If these aren't in the node, then there is an index for each value.
+        length = len(data) - 2
+        if 0 == length % 6 and not blocks and data[-2:] != b"\0\0":
+            count = length // 6
+            *values, flag = struct.unpack_from(f">{count}fH", data)
+            if flag:
+                return tuple(values), struct.unpack_from(f">{count}H", data, 4 * count + 2)
+        if 0 != length % 4:
+            self.warning(f"Unknown layout of a node setting: {b.name}")
+            return None
+        *values, _ = struct.unpack(f">{length // 4}fH", data)
+        if len(envelopes) < 2:
+            return tuple(values), envelopes[0] if envelopes else None
+        return tuple(values), tuple(envelopes)
 
     def add_setting(self, owner, name, parameter):
         """Keep a value that was returned by read_parameter."""

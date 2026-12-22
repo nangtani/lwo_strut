@@ -4,8 +4,8 @@ import struct
 
 import pytest
 
-from lwo_strut.lwoChunk import LWO3Block, LWOBlock, read_file_chunks, read_string
-from tests.basic.test_lwo_chunks import block, layer, read, write_lwo
+from lwo_strut.lwoChunk import ANON, LWO3Block, LWOBlock, read_file_chunks, read_string
+from tests.basic.test_lwo_chunks import block, form, layer, read, write_lwo
 
 FILES = sorted(glob.glob("tests/basic/src/**/*.lwo", recursive=True))
 
@@ -44,18 +44,18 @@ def test_nothing_dropped(infile):
     clips = iter(x.clip_info.values())
     counts = {}
     for name, data in chunks:
-        form = b"FORM" == name
-        if form:
+        is_form = b"FORM" == name
+        if is_form:
             name = data[:4]
         counts[name] = counts.get(name, 0) + 1
         if b"SURF" == name:
-            offset = 4 if form else read_string(data)[1]
+            offset = 4 if is_form else read_string(data)[1]
             if b"LWO2" == version:
                 offset = read_string(data, offset)[1]
-            blocks = (LWO3Block if form else LWOBlock)(name, data[offset:])
+            blocks = (LWO3Block if is_form else LWOBlock)(name, data[offset:])
             surf = next(surfs)
             assert surf.raw == list(blocks)
-            if not form:
+            if not is_form:
                 # Nothing is left between the blocks, or after the last one.
                 joined = b"".join(sub(b.name, b.data) for b in surf.raw)
                 assert joined == data[offset:]
@@ -320,3 +320,39 @@ def test_lwob_textures(tmp_path):
     assert (grid.channel, grid.name, grid.colr) == ("COLR", "Grid", (1, 2, 3, 0))
     # Only the textures with an image are in here.
     assert list(y.textures.values()) == [[bump]]
+
+
+def parameter_block(data):
+    """A node setting of an LWO3 file."""
+    inner = form(b"VPVL", block(ANON, data))
+    return form(b"TPOS", form(b"VPRM", block(ANON, b"\0\0\0\3\0\0\0\0"), inner))
+
+
+def test_node_envelopes(tmp_path, caplog):
+    """A setting has a flag, then an envelope index for each value."""
+
+    def setting(data):
+        tag = form(b"NTAG", block(b"NNME", b"T (1)\0"), form(b"NDTA", parameter_block(data)))
+        nodes = form(b"NODS", form(b"NNDS", block(b"NSRV", b"Turbulence\0\0"), tag))
+        surf = form(b"SURF", block(ANON, b"a\0\0\0"), nodes)
+        x = read(write_lwo(tmp_path / "x.lwo", b"LWO3", surf))
+        node = x.surfs["a"].nodes.find("T (1)")
+        return node.settings.get("TPOS"), node.envelopes.get("TPOS")
+
+    values = struct.pack(">fff", 1, 2, 3)
+    assert setting(values + b"\0\0") == ((1, 2, 3), None)
+    # As in ENTERPRISE_G_LWO3_v01.lwo
+    data = values + struct.pack(">4H", 1, 1, 2, 3)
+    assert setting(data) == ((1, 2, 3), (1, 2, 3))
+    assert setting(struct.pack(">f2H", 5, 1, 7)) == ((5,), (7,))
+    # An unknown layout doesn't stop the rest from being read.
+    assert setting(b"\0" * 7) == (None, None)
+    assert "Unknown layout" in caplog.text
+
+
+def test_values_outside_the_nodes(tmp_path):
+    color = form(b"COLR", block(ANON, struct.pack(">fffH", 1, 0.5, 0, 0)))
+    surf = form(b"SURF", block(ANON, b"a\0\0\0"), color)
+    y = read(write_lwo(tmp_path / "x.lwo", b"LWO3", surf)).surfs["a"]
+    assert y.colr == (1, 0.5, 0)
+    assert y.base_values == {"COLR": (1, 0.5, 0)}
