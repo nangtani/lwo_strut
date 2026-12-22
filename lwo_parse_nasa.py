@@ -27,7 +27,7 @@ def main():
         try:
             x = lwoObject(infile, logging.DEBUG)
             x.read()
-        except:
+        except Exception:
             print(infile)
             raise
 
@@ -38,8 +38,6 @@ def main():
         f.setup_pickle(y)
 
         b = f.load_pickle()
-        if b is None:
-            return
     
         #print(y == b)
         if not y == b:

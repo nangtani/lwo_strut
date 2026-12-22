@@ -1,12 +1,11 @@
 import os
-import sys
 import pickle
 import re
 import zipfile
 import pathlib
 
 
-class LwoFile(object):
+class LwoFile:
     def __init__(self, infile, create_pickle=False):
         self.infile = infile
         self.zdel_dir = []
@@ -53,15 +52,8 @@ class LwoFile(object):
     def load_pickle(self):
         print(self.picklefile)
         with open(self.picklefile, "rb") as f:
-            try:
-                self.pickle = pickle.load(f)
-            except ValueError as e:
-                # 3.8 pickle is different from 3.7, don't care if the pickle fails
-                if sys.version_info[1] <= 7:
-                    self.pickle = None
-                else:
-                    raise Exception(e)
-            return self.pickle
+            self.pickle = pickle.load(f)
+        return self.pickle
      
     def rm_pickle(self):
         if os.path.isfile(self.picklefile):
@@ -71,9 +63,6 @@ class LwoFile(object):
         if self.pickle is None:
             self.load_pickle()
             
-        if self.pickle is None:
-            return True
-        
         if full:
             for k in self.pickle:
                 if not len(self.pickle[k]) == len(x[k]):

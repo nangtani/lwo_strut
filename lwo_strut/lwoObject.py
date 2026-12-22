@@ -21,7 +21,6 @@ import re
 import logging
 from glob import glob
 from pprint import pprint
-from collections import OrderedDict
 
 from .lwoDetect import LWODetect
 from .lwoLogger import LWOLogger
@@ -130,22 +129,16 @@ class lwoObject:
 
     @property
     def elements(self):
-        layers = []
-        for x in self.layers:
-            layers.append(x.dict)
-        surfs = {}
-        for x in self.surfs:
-            surfs[x] = self.surfs[x].dict
-        d = OrderedDict()
-        d["layers"] = layers
-        d["surfs"] = surfs
-        d["tags"] = self.tags
-        d["clips"] = self.clips
-        d["images"] = self.images
-        return d
+        return {
+            "layers": [x.dict for x in self.layers],
+            "surfs": {name: surf.dict for name, surf in self.surfs.items()},
+            "tags": self.tags,
+            "clips": self.clips,
+            "images": self.images,
+        }
     
     def pprint(self):
-        pprint(self.elements)
+        pprint(self.elements, sort_dicts=False)
 
     @property
     def search_paths(self):

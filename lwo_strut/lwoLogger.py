@@ -2,7 +2,7 @@ import sys
 import logging
 
 class LWOLogger:
-    def __new__(self, type, loglevel=logging.INFO):
+    def __new__(cls, type, loglevel=logging.INFO):
         l = logging.getLogger(type)
         l.setLevel(loglevel)
 

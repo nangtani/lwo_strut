@@ -428,7 +428,7 @@ class LWO2(LWOBase):
             try:
                 # Find the point's location in the polygon's point list
                 first_idx = face_pnts.index(pnt_id)
-            except:
+            except ValueError:
                 continue
 
             # Then get the next point in the list, or wrap around to the first

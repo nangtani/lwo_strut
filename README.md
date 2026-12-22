@@ -8,7 +8,7 @@ This is a python only parser of the Lightwave format LWO.  This code was origina
 
 The subsequent conversion into a blender format has been excised so there is no requirement on the bpy module. 
 
-This code can be run on a standard python install, and is tested from 3.8 to 3.13. Please refer to the CI session to see it in operation.
+This code can be run on a standard python install, and needs Python 3.10 or later. It is tested from 3.10 to 3.13. Please refer to the CI session to see it in operation.
 
 The LWOB, LWLO, LWO2 and LWO3 formats are read. For LWO3 the surface values and textures come from the material node that is connected to the surface. "Standard", "Principled BSDF" and "Dielectric" are supported, for any other material only the color is copied to the surface. Every value that was read, of every node, is in `surf.nodes`. Images and normal maps that are connected to the material are in `surf.textures`.
 
@@ -20,67 +20,61 @@ The LWOB, LWLO, LWO2 and LWO3 formats are read. For LWO3 the surface values and 
     
     x.pprint()
     
-    OrderedDict([('layers',
-              ([OrderedDict([('name', 'Layer 1'),
-                             ('index', 0),
-                             ('parent_index', -1),
-                             ('pivot', [0.0, 0.0, 0.0]),
-                             ('pols',
-                              [[3, 2, 1, 0],
-                               [1, 5, 4, 0],
-                               [2, 6, 5, 1],
-                               [7, 6, 2, 3],
-                               [4, 7, 3, 0],
-                               [5, 6, 7, 4]]),
-                             ('bones', []),
-                             ('bone_names', {}),
-                             ('bone_rolls', {}),
-                             ('pnts',
-                              [[-0.5, -0.5, -0.5],
-                               [0.5, -0.5, -0.5],
-                               [0.5, 0.5, -0.5],
-                               [-0.5, 0.5, -0.5],
-                               [-0.5, -0.5, 0.5],
-                               [0.5, -0.5, 0.5],
-                               [0.5, 0.5, 0.5],
-                               [-0.5, 0.5, 0.5]]),
-                             ('vnorms', {}),
-                             ('lnorms', {}),
-                             ('wmaps', {}),
-                             ('colmaps', {}),
-                             ('uvmaps_vmad', {}),
-                             ('uvmaps_vmap', {}),
-                             ('morphs', {}),
-                             ('edge_weights', {}),
-                             ('surf_tags', {1: [0, 1, 2, 3, 4, 5]}),
-                             ('has_subds', False)])],)),
-             ('surfs',
-              ({'Default': OrderedDict([('bl_mat', None),
-                                        ('name', 'Default'),
-                                        ('source_name', ''),
-                                        ('colr',
-                                         (0.7843137383460999,
-                                          0.7843137383460999,
-                                          0.7843137383460999)),
-                                        ('diff', 1.0),
-                                        ('lumi', 0.0),
-                                        ('spec', 0.0),
-                                        ('refl', 0.0),
-                                        ('rblr', 0.0),
-                                        ('tran', 0.0),
-                                        ('rind', 1.0),
-                                        ('tblr', 0.0),
-                                        ('trnl', 0.0),
-                                        ('glos', 0.4),
-                                        ('shrp', 0.0),
-                                        ('bump', 1.0),
-                                        ('strs', 0.0),
-                                        ('smooth', False),
-                                        ('textures', {}),
-                                        ('textures_5', [])])},)),
-             ('tags', (['DkBlu', 'Default'],)),
-             ('clips', ({},)),
-             ('images', ([],))])
+    {'layers': [{'name': 'Layer 1',
+                 'index': 0,
+                 'parent_index': -1,
+                 'pivot': [0.0, 0.0, 0.0],
+                 'pols': [[3, 2, 1, 0],
+                          [1, 5, 4, 0],
+                          [2, 6, 5, 1],
+                          [7, 6, 2, 3],
+                          [4, 7, 3, 0],
+                          [5, 6, 7, 4]],
+                 'bones': [],
+                 'bone_names': {},
+                 'bone_rolls': {},
+                 'pnts': [[-0.5, -0.5, -0.5],
+                          [0.5, -0.5, -0.5],
+                          [0.5, 0.5, -0.5],
+                          [-0.5, 0.5, -0.5],
+                          [-0.5, -0.5, 0.5],
+                          [0.5, -0.5, 0.5],
+                          [0.5, 0.5, 0.5],
+                          [-0.5, 0.5, 0.5]],
+                 'vnorms': {},
+                 'lnorms': {},
+                 'wmaps': {},
+                 'colmaps': {},
+                 'uvmaps_vmad': {},
+                 'uvmaps_vmap': {},
+                 'morphs': {},
+                 'edge_weights': {},
+                 'surf_tags': {1: [0, 1, 2, 3, 4, 5]},
+                 'has_subds': False,
+                 'bbox': [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]}],
+     'surfs': {'Default': {'name': 'Default',
+                           'source_name': '',
+                           'colr': (0.7843137383460999,
+                                    0.7843137383460999,
+                                    0.7843137383460999),
+                           'diff': 1.0,
+                           'lumi': 0.0,
+                           'spec': 0.0,
+                           'refl': 0.0,
+                           'rblr': 0.0,
+                           'tran': 0.0,
+                           'rind': 1.0,
+                           'tblr': 0.0,
+                           'trnl': 0.0,
+                           'glos': 0.4,
+                           'shrp': 0.0,
+                           'bump': 1.0,
+                           'strs': 0.0,
+                           'smooth': False,
+                           'textures': {}}},
+     'tags': ['DkBlu', 'Default'],
+     'clips': {},
+     'images': []}
 
 ## Reading everything
 
@@ -115,10 +109,14 @@ To run pytest:
     
     
     ============================= test session starts ==============================
-    platform cygwin -- Python 3.6.4, pytest-5.3.1, py-1.8.0, pluggy-0.13.1
-    rootdir: /home/dave/projects/lwo_strut
-    collected 2 items
+    platform linux -- Python 3.12.3, pytest-7.1.3, pluggy-1.4.0
+    collected 74 items
 
-    tests/basic/test_load_lwo.py ..                                          [100%]
+    tests/basic/test_load_lwo.py .....                                       [  6%]
+    tests/basic/test_lwo3_twins.py ...................                       [ 32%]
+    tests/basic/test_lwo_chunks.py ............                              [ 48%]
+    tests/basic/test_lwo_everything.py ...................................   [ 95%]
+    tests/basic/test_resolve_clips.py ..                                     [ 98%]
+    tests/lwo_interceptor/test_load_lwo_interceptor.py .                     [100%]
 
-    ============================== 2 passed in 0.09s ===============================
+    ============================== 74 passed in 2.70s ==============================

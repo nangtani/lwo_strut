@@ -19,7 +19,6 @@
 import struct
 import logging
 from pprint import pprint
-from collections import OrderedDict
 
 from .lwoChunk import read_file_chunks, read_string
 from .lwoFields import (
@@ -33,12 +32,7 @@ from .lwoLogger import LWOLogger
 
 def _names(*tables):
     """The names of the attributes in tables of fields."""
-    names = []
-    for table in tables:
-        for name, _ in table.values():
-            if name not in names:
-                names.append(name)
-    return tuple(names)
+    return tuple(dict.fromkeys(name for t in tables for name, _ in t.values()))
 
 
 class _lwo_base:
@@ -65,10 +59,7 @@ class _lwo_base:
 
     @property
     def dict(self):
-        d = OrderedDict()
-        for k in self.__slots__:
-            d[k] = getattr(self, k)
-        return d
+        return {k: getattr(self, k) for k in self.__slots__}
 
     @property
     def details(self):
@@ -596,25 +587,22 @@ class LWOBase:
             self.layers[-1].pnts.append(pnts)
 
     def read_lwo(self):
-        self.f = open(self.filename, "rb")
-        try:
-            header, chunk_size, chunk_name = struct.unpack(">4s1L4s", self.f.read(12))
-        except:
-            self.error(f"Error parsing file header! Filename {self.filename}")
-            self.f.close()
-            return
+        with open(self.filename, "rb") as f:
+            try:
+                _, _, chunk_name = struct.unpack(">4sL4s", f.read(12))
+            except struct.error:
+                self.error(f"Error parsing file header! Filename {self.filename}")
+                return
 
-        if not chunk_name in self.file_types:
-            raise Exception(
-                f"Incorrect file type: {chunk_name} not in {self.file_types}"
-            )
-        self.file_type = chunk_name
+            if chunk_name not in self.file_types:
+                raise Exception(
+                    f"Incorrect file type: {chunk_name} not in {self.file_types}"
+                )
+            self.file_type = chunk_name
 
-        self.info(f"Importing LWO: {self.filename}")
-        self.info(f"{self.file_type.decode('ascii')} Format")
+            self.info(f"Importing LWO: {self.filename}")
+            self.info(f"{self.file_type.decode('ascii')} Format")
 
-        for self.chunkname, self.bytes in read_file_chunks(self.f, self.error):
-            self.offset = 0
-            self.mapping_tags()
-        self.f.close()
-        del self.f
+            for self.chunkname, self.bytes in read_file_chunks(f, self.error):
+                self.offset = 0
+                self.mapping_tags()

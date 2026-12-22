@@ -1,4 +1,3 @@
-import sys
 from lwo_strut.lwoObject import lwoObject
 from scripts.lwo_helper import LwoFile
 
@@ -26,8 +25,6 @@ def test_load_lwo_box0_fail():
 
     f.picklefile = "tests/basic/pickle/LWO2/box/box0.lwo.error0.pickle"
 
-    if sys.version_info[1] <= 7:
-        return
     assert not f.test_pickle(y, full=False)
 
 def test_load_lwo_box3():
