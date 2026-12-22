@@ -200,6 +200,52 @@ def test_node_parameters(tmp_path):
     assert node.settings == {"CGEN": struct.pack(">f", 1.0)}
 
 
+def parameter(name, *values):
+    value = sub(b"VPVL", f"{len(values)}fH", *values, 0)
+    return sub(name, sub(b"VPRM", struct.pack(">II", 3, 0) + value))
+
+
+def image_node(name, *blocks):
+    tag = sub(b"NNME", name + b"\0") + sub(b"NDTA", b"".join(blocks))
+    return sub(b"NSRV", b"Image\0") + sub(b"NTAG", tag)
+
+
+def test_image_nodes(tmp_path):
+    def image(path):
+        return sub(b"IIMG", sub(b"CLIP", sub(b"STIL", path)))
+
+    nodes = sub(
+        b"NNDS",
+        image_node(
+            b"Image (1)",
+            parameter(b"IOPC", 0.5),
+            sub(b"IINV", "I", 1),
+            image(b"C:a.png\0"),
+            sub(b"IMAP", "I", 5),
+            sub(b"IAXS", "I", 2),
+            parameter(b"ISCL", 1, 2, 3),
+            sub(b"IUVI", b"UV\0"),
+        )
+        + image_node(b"Image (2)", image(b"C:b.png\0"))
+        + image_node(b"Image (3)", sub(b"IIMG")),
+    )
+    x = read_lwo2(
+        tmp_path,
+        block(b"CLIP", struct.pack(">I", 7) + sub(b"STIL", b"C:a.png\0")),
+        surface(sub(b"NODS", nodes)),
+    )
+    first, second, empty = x.surfs["a"].nodes.servers
+    t = first.image
+    assert (t.clipid, t.clip.path) == (7, "C:a.png")  # The same as the clip
+    assert (t.opac, t.nega, t.projection, t.axis) == (0.5, 1, 5, 2)
+    assert (t.position.size, t.uvname) == ((1, 2, 3, 0), "UV")
+    assert first.settings["IOPC"] == (0.5,)
+    # An image that is only in the node gets a clip of its own.
+    assert x.clips[second.image.clipid] == "C:b.png"
+    assert len(x.clips) == 2
+    assert empty.image is None
+
+
 def test_clips_and_envelopes(tmp_path):
     def clip(index, *blocks):
         return block(b"CLIP", struct.pack(">I", index) + b"".join(blocks))
