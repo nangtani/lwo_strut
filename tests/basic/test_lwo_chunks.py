@@ -1,6 +1,8 @@
 import io
 import struct
 
+import pytest
+
 from lwo_strut.lwoChunk import ANON, LWO3Block, read_file_chunks, read_string
 from lwo_strut.lwoObject import chd, lwoObject
 
@@ -54,6 +56,25 @@ def test_file_cut_short(tmp_path, caplog):
     x = read(str(infile))
     assert "cut short" in caplog.text
     assert len(x.layers[0].pnts) == 8
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "LWO/box/box3-uv-layers.lwo",
+        "LWO2/box/box3-uv-layers.lwo",
+        "LWO2/box/box11.lwo",
+        "LWO3/box/box3-uv-layers.lwo",
+    ],
+)
+def test_file_cut_short_anywhere(tmp_path, source):
+    whole = open(f"tests/basic/src/{source}", "rb").read()
+    infile = tmp_path / "short.lwo"
+    for size in range(12, len(whole), len(whole) // 50):
+        infile.write_bytes(whole[:size])
+        x = read(str(infile))
+        for y in x.layers:
+            assert all(i < len(y.pnts) for pol in y.pols for i in pol)
 
 
 def test_read_string():
