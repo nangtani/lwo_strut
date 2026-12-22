@@ -2,7 +2,7 @@ import io
 import struct
 
 from lwo_strut.lwoChunk import ANON, LWO3Block, read_file_chunks, read_string
-from lwo_strut.lwoObject import lwoObject, chd
+from lwo_strut.lwoObject import chd, lwoObject
 
 
 def block(name, data):

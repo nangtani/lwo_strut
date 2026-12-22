@@ -13,8 +13,8 @@ def test_load_lwo_interceptor():
     x.read()
     x.resolve_clips()
     x.validate_lwo()
-    
-    y = x.elements    
+
+    y = x.elements
 
     #f.setup_pickle(y)
 

@@ -102,6 +102,11 @@ Surfaces, textures, nodes, clips and envelopes also have a `raw` list, with ever
 Chunks that aren't understood are in the `raw` list of the object.
 The attribute that each block is kept in is listed in `lwo_strut/lwoFields.py`.
 
+To check the code with pyflakes, ruff and mypy, the settings are in `pyproject.toml`:
+
+    pip install -r requirements.txt -r requirements-lint.txt
+    make lint
+
 To run pytest:
 
     export PYTHONPATH=`pwd`

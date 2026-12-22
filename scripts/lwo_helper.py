@@ -1,8 +1,9 @@
 import os
+import pathlib
 import pickle
 import re
 import zipfile
-import pathlib
+from typing import Any
 
 
 class LwoFile:
@@ -12,7 +13,8 @@ class LwoFile:
         self.create_pickle = create_pickle
         self.picklefile = self.infile + ".pickle"
         self.picklefile = re.sub("src", "pickle", self.picklefile)
-        self.pickle = None
+        self.pickle: Any = None
+        self.zfile: str | None = None
 
     def check_file(self):
         edit_infile = self.infile
@@ -54,15 +56,15 @@ class LwoFile:
         with open(self.picklefile, "rb") as f:
             self.pickle = pickle.load(f)
         return self.pickle
-     
+
     def rm_pickle(self):
         if os.path.isfile(self.picklefile):
             os.unlink(self.picklefile)
-    
+
     def test_pickle(self, x, full=True):
         if self.pickle is None:
             self.load_pickle()
-            
+
         if full:
             for k in self.pickle:
                 if not len(self.pickle[k]) == len(x[k]):
@@ -72,7 +74,7 @@ class LwoFile:
                         if not self.pickle[k][j] == x[k][j]:
                             raise Exception(f"{k} not matching:\n\t{j}\n\t\t{self.pickle[k][j]}\n\t\t{x[k][j]}")
                     #raise Exception(f"{k} not matching:\n{self.pickle[k]}\n{x[k]}")
-            
+
         return self.pickle == x
         #return True
-         
+

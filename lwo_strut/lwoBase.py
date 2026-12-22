@@ -16,9 +16,9 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-import struct
 import logging
-from pprint import pprint
+import struct
+from typing import Any
 
 from .lwoChunk import read_file_chunks, read_string
 from .lwoFields import (
@@ -39,7 +39,8 @@ class _lwo_base:
     # Attributes that aren't in the dict property, so that it stays the same
     # for the code that uses it. The details property has all of them. They
     # are None when the file doesn't have the value.
-    DETAILS = ()
+    DETAILS: tuple[str, ...] = ()
+    __slots__: tuple[str, ...]
 
     def __eq__(self, x):
         if not isinstance(x, self.__class__):
@@ -243,6 +244,8 @@ class _obj_surf(_lwo_base):
         "raw",
     )
 
+    nodes: Any
+
     def __init__(self):
         self.name = "Default"
         self.source_name = ""
@@ -270,7 +273,7 @@ class _obj_surf(_lwo_base):
         self.raw = []  # Every block, as it is in the file
 
     def lwoprint(self):  # debug: no cover
-        print(f"SURFACE")
+        print("SURFACE")
         print(f"Surface Name:       {self.name}")
         print(
             f"Color:              {int(self.colr[0]*256)} {int(self.colr[1]*256)} {int(self.colr[2]*256)}"
@@ -308,10 +311,10 @@ class _surf_position(_lwo_base):
     DETAILS = ("raw",)
 
     def __init__(self):
-        self.cntr = (0.0, 0.0, 0.0, 0)
-        self.size = (0.0, 0.0, 0.0, 0)
-        self.rota = (0.0, 0.0, 0.0, 0)
-        self.fall = (0, 0.0, 0.0, 0.0, 0)
+        self.cntr: tuple = (0.0, 0.0, 0.0, 0)
+        self.size: tuple = (0.0, 0.0, 0.0, 0)
+        self.rota: tuple = (0.0, 0.0, 0.0, 0)
+        self.fall: tuple = (0, 0.0, 0.0, 0.0, 0)
         self.oref = ""
         self.csys = 0
         self.raw = []
@@ -350,7 +353,7 @@ class _surf_texture(_lwo_base):
 
     def __init__(self):
         self.clear_details()
-        self.clipid = 1
+        self.clipid: int | None = 1
         self.rev = 9
         self.opac = 1.0
         self.opactype = 0
@@ -381,7 +384,7 @@ class _surf_texture(_lwo_base):
         self.raw = []  # Every block, as it is in the file
 
     def lwoprint(self, indent=0):  # debug: no cover
-        print(f"TEXTURE")
+        print("TEXTURE")
         print(f"ClipID:         {self.clipid}")
         print(f"Opacity:        {self.opac*100:.1f}%")
         print(f"Opacity Type:   {self.opactype}")
@@ -399,7 +402,7 @@ class _obj_nodeTag(_lwo_base):
 
     __slots__ = (
         "name",
-        "realname", 
+        "realname",
         "coords",
         "mode",
         "preview",
@@ -414,30 +417,30 @@ class _obj_nodeTag(_lwo_base):
         self.preview = "Default"
         self.comment = "Default"
         self.placement = 0
-    
+
     def __str__(self):
         return f"\n{self.name}\n{self.realname}\n{self.coords}\n{self.mode}\n{self.preview}\n{self.comment}\n{self.placement}"
-    
+
 class _obj_nodeRoot(_lwo_base):
 
     __slots__ = (
         "loc",
-        "zoom", 
+        "zoom",
         "disabled",
     )
     def __init__(self):
         self.loc = (0, 0)
         self.zoom = 0.0
         self.disabled = False
-    
+
     def __str__(self):
         return f"\n{self.loc}\n{self.zoom}\n{self.disabled}"
-    
+
 class _obj_nodeName(_lwo_base):
 
     __slots__ = (
         "name",
-        "inputname", 
+        "inputname",
         "inputnodename",
         "inputoutputname",
     )
@@ -446,10 +449,10 @@ class _obj_nodeName(_lwo_base):
         self.inputname = "Default"
         self.inputnodename = "Default"
         self.inputoutputname = "Default"
-    
+
     def __str__(self):
         return f"\n{self.name}\n{self.inputname}\n{self.inputnodename}\n{self.inputoutputname}"
-    
+
 class _obj_nodeserver(_lwo_base):
     """One node, with the attributes that were read from it by name."""
 
@@ -475,13 +478,13 @@ class _obj_nodeserver(_lwo_base):
         self.gradient = None  # Keys of a Gradient node, a dict for each
         self.envelopes = {}
         self.raw = []  # Every block of the node, as it is in the file
-    
+
 class _obj_node(_lwo_base):
     """The node network of a surface."""
 
     __slots__ = (
         "version",
-        "root", 
+        "root",
         "servers",
         "connections",
     )
@@ -514,6 +517,7 @@ class _obj_node(_lwo_base):
         return None
 
 class LWOBase:
+    ch: Any  # The options of the lwoObject, it sets them before reading
 
     def __init__(self, filename=None, loglevel=logging.INFO):
         self.filename = filename
@@ -540,7 +544,7 @@ class LWOBase:
 
     def debug(self, msg):
          self.l.debug(msg)
-        
+
     def info(self, msg):
         self.l.info(msg)
 
@@ -552,13 +556,13 @@ class LWOBase:
             raise Exception(f"{self.filename} {msg}")
         else:
             self.l.error(msg)
- 
+
     def unpack(self, x):
         read_length = struct.calcsize(x)
         y = struct.unpack(x, self.bytes[self.offset : self.offset + read_length])
         self.offset += read_length
         return y
-    
+
     def read_lwostring(self):
         """Parse a zero-padded string."""
         name, self.offset = read_string(self.bytes, self.offset)
@@ -586,6 +590,10 @@ class LWOBase:
             self.pnt_count += 1
             self.layers[-1].pnts.append(pnts)
 
+    def mapping_tags(self):
+        """Read the chunk that is in chunkname and bytes."""
+        raise NotImplementedError
+
     def read_lwo(self):
         with open(self.filename, "rb") as f:
             try:
@@ -603,6 +611,8 @@ class LWOBase:
             self.info(f"Importing LWO: {self.filename}")
             self.info(f"{self.file_type.decode('ascii')} Format")
 
-            for self.chunkname, self.bytes in read_file_chunks(f, self.error):
+            for name, data in read_file_chunks(f, self.error):
+                self.chunkname = name
+                self.bytes = data
                 self.offset = 0
                 self.mapping_tags()

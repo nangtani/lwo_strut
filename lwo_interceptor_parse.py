@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 import logging
+
 from lwo_strut.lwoObject import lwoObject
 from scripts.lwo_helper import LwoFile
-from pprint import pprint
+
 
 def main():
     infiles = [
@@ -22,15 +23,15 @@ def main():
     x.read()
     x.resolve_clips()
     x.validate_lwo()
-    
+
     y = x.elements
-    
+
     f.setup_pickle(y)
 
     b = f.load_pickle()
-    
+
     print(y == b)
-    
+
     #print(x)
 
 

@@ -122,7 +122,7 @@ def read_vx(data, offset):
 
 def decode(data, layout):
     """Return the values, and the envelope indexes, of the data of a block."""
-    values = []
+    values: list = []
     envelopes = []
     offset = 0
     for code in layout:

@@ -5,6 +5,7 @@ LWO2 is the reference: both files have to give the same geometry, surfaces
 and textures.
 """
 import pytest
+
 from lwo_strut.lwoObject import lwoObject
 from scripts.lwo_helper import LwoFile
 

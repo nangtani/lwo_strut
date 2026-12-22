@@ -16,15 +16,16 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
+import logging
 import os
 import re
-import logging
 from glob import glob
 from pprint import pprint
 
 from .lwoDetect import LWODetect
-from .lwoLogger import LWOLogger
 from .lwoExceptions import lwoNoImageFoundException
+from .lwoLogger import LWOLogger
+
 
 class chd:
     def __init__(self):
@@ -36,7 +37,7 @@ class chd:
         self.cancel_search = False
 
 class lwoObject:
-    
+
     def __init__(self, filename, loglevel=logging.INFO):
         self.name, self.ext = os.path.splitext(os.path.basename(filename))
         self.filename = os.path.abspath(filename)
@@ -48,22 +49,22 @@ class lwoObject:
         self.loglevel = loglevel
         self.resolved_images = False
         self.texture_num = 0
-        
+
         self.l = LWOLogger("WRAP", self.loglevel)
         self.ch = chd()
-        
+
     @property
     def layers(self):
         return self.lwo.layers
-        
+
     @property
     def surfs(self):
         return self.lwo.surfs
-        
+
     @property
     def materials(self):
         return self.lwo.materials
-        
+
     @property
     def tags(self):
         return self.lwo.tags
@@ -99,8 +100,8 @@ class lwoObject:
     @property
     def raw(self):
         return self.lwo.raw
-        
-        
+
+
     def __eq__(self, x):
         __slots__ = (
             "layers",
@@ -119,13 +120,13 @@ class lwoObject:
         return True
 
     def read(self, ch=None):
-        if not ch is None:
+        if ch is not None:
             self.ch = ch
 
         self.lwo = LWODetect(self.filename, self.loglevel)
         self.lwo.ch = self.ch
         self.lwo.read_lwo()
-        
+
 
     @property
     def elements(self):
@@ -136,7 +137,7 @@ class lwoObject:
             "clips": self.clips,
             "images": self.images,
         }
-    
+
     def pprint(self):
         pprint(self.elements, sort_dicts=False)
 
@@ -151,9 +152,9 @@ class lwoObject:
             else:
                 paths.append(s)
         return paths
-    
+
     def resolve_clips(self):
-        self.l.info(f"Resolving Images:")
+        self.l.info("Resolving Images:")
         self.l.debug(f"Recursive: {self.ch.recursive}")
         files = []
         for search_path in self.search_paths:
@@ -161,7 +162,7 @@ class lwoObject:
                 files.extend(glob(f"{search_path}/**/*.*", recursive=self.ch.recursive))
             else:
                 files.extend(glob(f"{search_path}/*.*"))
-        
+
         for c_id in self.clips:
             clip = self.clips[c_id]
             # LW is windows tools, so windows path need to be replaced
@@ -178,7 +179,7 @@ class lwoObject:
                     if ifile not in self.images:
                         self.images.append(ifile)
                     continue
-            
+
             self.ch.images[c_id] = ifile
             self.l.debug(f"    I: {self.clips[c_id]}")
             self.l.debug(f"    O: {ifile}")

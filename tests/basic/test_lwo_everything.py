@@ -42,7 +42,7 @@ def test_nothing_dropped(infile):
 
     surfs = iter(x.surfs.values())
     clips = iter(x.clip_info.values())
-    counts = {}
+    counts: dict = {}
     for name, data in chunks:
         is_form = b"FORM" == name
         if is_form:
