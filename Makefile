@@ -5,7 +5,6 @@ all:
         
 
 pytest:
-	@export PYTHONPATH=`pwd`
 	@pytest
 
 format:

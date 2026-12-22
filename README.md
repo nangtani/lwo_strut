@@ -2,124 +2,160 @@
 
 # lwo_strut
 
-This is a python only parser of the Lightwave format LWO.  This code was originally lifted from the blender project, however this is only the part that reads the lwo file and loads it into a python object.  
+A parser for LightWave object files (`.lwo`), in plain Python. It reads a file into Python objects: the layers, points, polygons, vertex maps, surfaces, textures, nodes and images.
 
-The subsequent conversion into a blender format has been excised so there is no requirement on the bpy module. 
+The code started as the reading half of the LightWave importer for Blender. The half that made Blender objects was removed, so `bpy` isn't needed. It only reads files, it can't write them.
 
-This code can be run on a standard python install, and needs Python 3.10 or later. It is tested from 3.10 to 3.15. Please refer to the CI session to see it in operation.
+| Format | LightWave version |
+| --- | --- |
+| `LWOB`, `LWLO` | before 6 |
+| `LWO2` | 6 and later |
+| `LWO3` | 2018 and later |
 
-The LWOB, LWLO, LWO2 and LWO3 formats are read. For LWO3 the surface values and textures come from the material node that is connected to the surface. "Standard", "Principled BSDF" and "Dielectric" are supported, for any other material only the color is copied to the surface. Every value that was read, of every node, is in `surf.nodes`. Images and normal maps that are connected to the material are in `surf.textures`.
+## Install
 
-    from lwo_strut.lwoObject import lwoObject
-    
-    infile = "tests/basic/src/LWO2/box/box0.lwo"
-    x = lwoObject(infile)
-    x.read()
-    
-    x.pprint()
-    
-    {'layers': [{'name': 'Layer 1',
-                 'index': 0,
-                 'parent_index': -1,
-                 'pivot': [0.0, 0.0, 0.0],
-                 'pols': [[3, 2, 1, 0],
-                          [1, 5, 4, 0],
-                          [2, 6, 5, 1],
-                          [7, 6, 2, 3],
-                          [4, 7, 3, 0],
-                          [5, 6, 7, 4]],
-                 'bones': [],
-                 'bone_names': {},
-                 'bone_rolls': {},
-                 'pnts': [[-0.5, -0.5, -0.5],
-                          [0.5, -0.5, -0.5],
-                          [0.5, 0.5, -0.5],
-                          [-0.5, 0.5, -0.5],
-                          [-0.5, -0.5, 0.5],
-                          [0.5, -0.5, 0.5],
-                          [0.5, 0.5, 0.5],
-                          [-0.5, 0.5, 0.5]],
-                 'vnorms': {},
-                 'lnorms': {},
-                 'wmaps': {},
-                 'colmaps': {},
-                 'uvmaps_vmad': {},
-                 'uvmaps_vmap': {},
-                 'morphs': {},
-                 'edge_weights': {},
-                 'surf_tags': {1: [0, 1, 2, 3, 4, 5]},
-                 'has_subds': False,
-                 'bbox': [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]}],
-     'surfs': {'Default': {'name': 'Default',
-                           'source_name': '',
-                           'colr': (0.7843137383460999,
-                                    0.7843137383460999,
-                                    0.7843137383460999),
-                           'diff': 1.0,
-                           'lumi': 0.0,
-                           'spec': 0.0,
-                           'refl': 0.0,
-                           'rblr': 0.0,
-                           'tran': 0.0,
-                           'rind': 1.0,
-                           'tblr': 0.0,
-                           'trnl': 0.0,
-                           'glos': 0.4,
-                           'shrp': 0.0,
-                           'bump': 1.0,
-                           'strs': 0.0,
-                           'smooth': False,
-                           'textures': {}}},
-     'tags': ['DkBlu', 'Default'],
-     'clips': {},
-     'images': []}
+Python 3.10 or later is needed, and nothing else. It is tested on 3.10 to 3.15, and on PyPy 3.10.
 
-## Reading everything
+There is no package to install with pip. Clone the repository and run your code from there, or copy the `lwo_strut` folder into your own project.
 
-The parser reads all that is in a file, and leaves it to the importer to use what it needs.
-Values are `None` when the file doesn't have them.
+    git clone https://github.com/nangtani/lwo_strut.git
+    cd lwo_strut
 
-    surf = x.surfs["Default"]
-    surf.side, surf.angle, surf.clrh      # Surface options
-    surf.nodes                            # The node network
-    surf.nodes.servers[0].image           # The texture of an Image node, None for other nodes
-    surf.envelopes                        # {"COLR": 3}, an index into x.envelopes
+## Quick start
 
-    for texture in surf.texture_blocks:   # Textures and shaders, in file order
-        texture.channel, texture.type
-        texture.wrap, texture.wrpw        # Image wrap, and number of repeats
-        texture.fkey, texture.ikey        # The keys of a gradient
-        texture.func, texture.func_data   # A procedural, and its parameters
+The examples use the sample files in `tests`, run them from the top folder of the repository.
 
-    x.clip_info[1].brit                   # Changes made to an image
-    x.layers[0].pol_tags["PART"]          # Tags other than surfaces
-    x.layers[0].vmaps                     # Vertex maps of any other type
+```python
+from lwo_strut.lwoObject import lwoObject
 
-The `dict` of an object has the basic values, and `details` has all of them.
-Surfaces, textures, nodes, clips and envelopes also have a `raw` list, with every block as it is in the file.
-Chunks that aren't understood are in the `raw` list of the object.
-The attribute that each block is kept in is listed in `lwo_strut/lwoFields.py`.
+x = lwoObject("tests/basic/src/LWO2/box/box0.lwo")
+x.read()
 
-To check the code with pyflakes, ruff and mypy, the settings are in `pyproject.toml`:
+for layer in x.layers:
+    print(layer.name, len(layer.pnts), "points", len(layer.pols), "polygons")
+
+for name, surf in x.surfs.items():
+    print(name, surf.colr, surf.diff, surf.smooth)
+```
+
+This prints, after a few lines of log:
+
+    Layer 1 8 points 6 polygons
+    Default (0.7843137383460999, 0.7843137383460999, 0.7843137383460999) 1.0 False
+
+`x.pprint()` prints all of the basic values. `x.elements` has the same values as a dictionary.
+
+The log goes to stdout. Use `lwoObject(infile, logging.WARNING)` for only the warnings and errors. With `logging.DEBUG` an error in the file raises an exception, instead of being logged.
+
+## What is read
+
+| Attribute | Contents |
+| --- | --- |
+| `x.layers` | List of layers |
+| `x.surfs` | Surfaces, by name |
+| `x.tags` | Names that the layers refer to by index, for example of the surfaces |
+| `x.clips` | Path of each image as it is in the file, by clip ID |
+| `x.clip_info` | Everything about each image, by the same ID |
+| `x.envelopes` | Values that change over time, by index |
+| `x.description`, `x.comment`, `x.object_tags` | Texts about the object |
+| `x.raw` | Chunks that aren't understood |
+
+### Layers
+
+```python
+layer = x.layers[0]
+layer.pnts                                # [[x, y, z], ...]
+layer.pols                                # Point indexes of each polygon
+
+for tag, polygons in layer.surf_tags.items():
+    surf = x.surfs[x.tags[tag]]           # The surface of these polygons
+```
+
+- The points and the pivot have Y and Z swapped, to match Blender. The points are relative to the pivot. The order of the points in a polygon is reversed, so that the normals are correct.
+- `bbox` and `vmaps` aren't changed, they have the axes of the file.
+- UV maps are in `uvmaps_vmap[name]["PointMap"][point]`. Values that are different for each polygon are in `uvmaps_vmad[name]["FaceMap"][polygon][point]`.
+- Weights, vertex colors, morphs and normals are in `wmaps`, `colmaps`, `morphs`, `vnorms` and `lnorms`. Vertex maps of any other type are in `vmaps`.
+- Hidden layers are read too. Set `x.ch.load_hidden = False` before `read()` to skip them.
+
+### Surfaces and textures
+
+The basic values, such as `colr`, `diff`, `spec` and `tran`, are always there. All others are `None` if the file doesn't have them.
+
+```python
+surf = x.surfs["Default"]
+surf.side, surf.angle, surf.clrh          # Surface options
+surf.envelopes                            # {"COLR": 3}, an index into x.envelopes
+
+for texture in surf.texture_blocks:       # Textures and shaders, in file order
+    texture.channel, texture.type
+    texture.wrap, texture.wrpw            # Image wrap, and number of repeats
+    texture.fkey, texture.ikey            # The keys of a gradient
+    texture.func, texture.func_data       # A procedural, and its parameters
+```
+
+`surf.textures` has the textures by channel, for example `surf.textures["COLR"]`. For `LWOB` files it only has the ones with an image, by clip ID.
+
+### Nodes
+
+`surf.nodes` is the node network, or `None` if the surface doesn't have one. It has every node, and the connections between them.
+
+```python
+y = lwoObject("tests/basic/src/LWO3/box/box1.lwo")
+y.read()
+
+nodes = y.surfs["Back"].nodes
+nodes.root.disabled                       # If the network is switched off
+nodes.material.name                       # The connected material, "Standard"
+nodes.material.values["Color"]
+
+for node in nodes.servers:
+    node.name, node.tag.name              # Type and name of the node
+    node.settings                         # Values, by block name
+    node.image                            # Texture of an Image or NormalMap node
+
+for c in nodes.connections:               # The output of one node to the input of another
+    c.inputnodename, c.inputoutputname, c.name, c.inputname
+```
+
+How much of this is also copied to the surface depends on the format:
+
+- **LWO3:** the surface values come from the connected material. "Standard", "Principled BSDF" and "Dielectric" are supported, only the color is copied from any other material. Images and normal maps that are connected to the material are in `surf.textures`.
+- **LWO2:** nothing is copied. `surf.textures` only has the texture layers, look for the images of nodes in `surf.nodes`.
+
+### Images
+
+The paths in a file are the ones from the computer that it was saved on. `resolve_clips()` looks for files with the same name, in any case, in the folder of the object and the folders below it. `x.ch.search_paths` adds more folders, relative to the object. LightWave projects often have `Images` next to `Objects`, for these use `[".."]`.
+
+```python
+z = lwoObject("tests/basic/src/LWO2/box/box6.lwo")
+z.ch.search_paths = ["../images"]
+z.read()
+z.resolve_clips()
+z.clips[1]                                # The path in the file
+z.ch.images[1]                            # The path on this computer
+
+z.validate_lwo()                          # Sets the image of each texture
+z.surfs["Side0"].textures["COLR"][0].image
+```
+
+If an image isn't found this raises `lwoNoImageFoundException`. Set `x.ch.cancel_search = True` to get `None` for the image instead.
+
+### Everything else
+
+The parser reads as much as it can, and leaves it to your code to use what it needs. Blocks that it doesn't understand are kept as raw data. The `dict` of an object has the basic values, and `details` has all of them. Surfaces, textures, nodes, clips and envelopes also have a `raw` list, with every block as it is in the file.
+
+[`lwo_strut/lwoFields.py`](lwo_strut/lwoFields.py) lists the attribute that each block is kept in. The file formats are described in the [wiki](https://github.com/nangtani/lwo_strut/wiki).
+
+## Development
 
     pip install -r requirements.txt -r requirements-lint.txt
-    make lint
 
-To run pytest:
+    pytest         # Run the tests, these include the examples above
+    make lint      # Check the code with pyflakes, ruff and mypy
+    make format    # Format the code with black
 
-    export PYTHONPATH=`pwd`
-    pytest
-    
-    
-    ============================= test session starts ==============================
-    platform linux -- Python 3.12.3, pytest-7.1.3, pluggy-1.4.0
-    collected 74 items
+The settings are in `pyproject.toml`. GitHub runs the tests and the checks on every push.
 
-    tests/basic/test_load_lwo.py .....                                       [  6%]
-    tests/basic/test_lwo3_twins.py ...................                       [ 32%]
-    tests/basic/test_lwo_chunks.py ............                              [ 48%]
-    tests/basic/test_lwo_everything.py ...................................   [ 95%]
-    tests/basic/test_resolve_clips.py ..                                     [ 98%]
-    tests/lwo_interceptor/test_load_lwo_interceptor.py .                     [100%]
+## License
 
-    ============================== 74 passed in 2.70s ==============================
+GPL, see [LICENSE](LICENSE).
