@@ -870,8 +870,10 @@ class LWO2(LWOBase):
                 t.loc = b.unpack(">II")
             elif b"NZOM" == b.name:  # Zoom
                 (t.zoom,) = b.unpack(">f")
-            elif b"NSTA" == b.name:  # Disabled
-                t.disabled = bool(b.unpack(">H")[0])
+            elif b"NSTA" == b.name:  # State
+                # The LWO3 format page has 1 as disabled. The node editor page
+                # of the SDK has 1 as enabled, and that is what files have.
+                t.disabled = 0 == b.unpack(">H")[0]
         return t
 
     def read_node_servers(self, form):
