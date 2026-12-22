@@ -2,7 +2,7 @@
 
 # lwo_strut
 
-A parser for LightWave object files (`.lwo`), in plain Python. It reads a file into Python objects: the layers, points, polygons, vertex maps, surfaces, textures, nodes and images.
+A parser for LightWave object files (`.lwo`) and scene files (`.lws`), in plain Python. It reads a file into Python objects: the layers, points, polygons, vertex maps, surfaces, textures, nodes and images.
 
 The code started as the reading half of the LightWave importer for Blender. The half that made Blender objects was removed, so `bpy` isn't needed. It only reads files, it can't write them.
 
@@ -145,6 +145,47 @@ If an image isn't found this raises `lwoNoImageFoundException`. Set `x.ch.cancel
 The parser reads as much as it can, and leaves it to your code to use what it needs. Blocks that it doesn't understand are kept as raw data. The `dict` of an object has the basic values, and `details` has all of them. Surfaces, textures, nodes, clips and envelopes also have a `raw` list, with every block as it is in the file.
 
 [`lwo_strut/lwoFields.py`](lwo_strut/lwoFields.py) lists the attribute that each block is kept in. The file formats are described in the [wiki](https://github.com/nangtani/lwo_strut/wiki).
+
+## Scenes
+
+A scene file (`.lws`) places objects, lights, cameras and bones, and says how they move. It only has the paths of the objects, read those with `lwoObject`.
+
+```python
+from lwo_strut.lwsScene import lwsScene
+
+s = lwsScene("tests/basic/scenes/box.lws")
+s.read()
+
+for item in s.items:                      # Everything, in file order
+    item.kind, item.name                  # object, null, bone, light or camera
+    item.parent                           # The ID of another item, or None
+    item.pivot, item.pivot_rotation
+
+box = s.objects[1]                        # Objects and nulls, also s.lights and so on
+box.path, box.layer                       # As it is in the file, the first layer is 1
+s.find(box.parent).name                   # "Ship"
+
+for channel, envelope in box.channels.items():
+    envelope.pre, envelope.post           # What happens before and after the keys
+    envelope.keys                         # [(seconds, value, shape, parameters), ...]
+```
+
+- Scenes from before LightWave 6 (`LWSC` version 1), and from LightWave 6 and later (versions 3, 5 and 8) are read into the same attributes.
+- The channels are the position (0 to 2), the rotation as heading, pitch and bank (3 to 5), and the scale (6 to 8). Cameras can be without a scale.
+- The axes are the ones of the file. Unlike the points of an object, Y and Z aren't swapped.
+- Angles are in radians and times in seconds, whatever the version. Colors are from 0 to 1.
+- Lights have a `type`, `color`, `intensity`, `falloff`, `range`, `cone_angle` and `edge_angle`. Cameras have a `zoom_factor`, `aperture_height`, `frame_size` and `pixel_aspect`. They are `None` if the file doesn't have them.
+- If one of these values changes over time it's the one of the first key. The keys are in `item.envelopes`, by the keyword in the file.
+- `s.fps`, `s.first_frame`, `s.last_frame` and `s.current_frame` are the timing of the scene.
+
+Everything else is kept as text, by keyword. `s` has the same attributes for what belongs to the whole scene.
+
+```python
+box.settings["ShadowOptions"]             # ["7"], one for each line with this keyword
+box.numbers("ShadowOptions")              # [7.0]
+box.plugins                               # The type, name and lines of each plugin
+s.numbers("BackdropColor")
+```
 
 ## Development
 
