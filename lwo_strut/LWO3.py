@@ -1,3 +1,4 @@
+import copy
 import struct
 
 from .LWO2 import LWO2
@@ -15,12 +16,23 @@ from .lwoChunk import ANON, LWO3Block, read_string
 
 
 class _obj_surf3(_obj_surf):
-    __slots__ = _obj_surf.__slots__ + ("nodes",)
+    __slots__ = _obj_surf.__slots__ + (
+        "material",
+        "roughness",
+        "metallic",
+        "lumi_colr",
+        "nodes",
+    )
 
     def __init__(self):
         super().__init__()
         self.angle = 0.0  # Surface Smoothing angle
         self.side = 0
+        self.material = None  # Type of the material node, "Standard" etc.
+        # Values that only the physically based materials have, otherwise None
+        self.roughness = None
+        self.metallic = None
+        self.lumi_colr = None  # Luminous Color
         self.nodes = None
 
 
@@ -32,40 +44,96 @@ class LWO3(LWO2):
     not, their values are held in a tree of nested blocks.
     """
 
-    # Attributes of the "Standard" material node: the surface value it sets,
-    # and the channel that the textures of that attribute belong to.
-    STANDARD = {
-        "Color": ("colr", "COLR"),
-        "Luminosity": ("lumi", "LUMI"),
-        "Diffuse": ("diff", "DIFF"),
-        "Specular": ("spec", "SPEC"),
-        "Glossiness": ("glos", "GLOS"),
-        "Reflection": ("refl", "REFL"),
-        "Reflection Blur": ("rblr", "RBLR"),
-        "Transparency": ("tran", "TRAN"),
-        "Refraction Index": ("rind", "RIND"),
-        "Refraction Blur": ("tblr", "TBLR"),
-        "Translucency": ("trnl", "TRNL"),
-        "Diffuse Sharpness": ("shrp", "SHRP"),
-        "Bump": (None, "BUMP"),
-        "Bump Height": ("bump", None),
+    # For each type of material node, its attributes: the surface value that
+    # each one sets, and the channel that its textures belong to. Attributes
+    # that LWO2 doesn't have use their own name as the channel. Everything
+    # else that was read stays in the values of the node.
+    MATERIALS = {
+        "Standard": {
+            "Color": ("colr", "COLR"),
+            "Luminosity": ("lumi", "LUMI"),
+            "Diffuse": ("diff", "DIFF"),
+            "Specular": ("spec", "SPEC"),
+            "Glossiness": ("glos", "GLOS"),
+            "Reflection": ("refl", "REFL"),
+            "Reflection Blur": ("rblr", "RBLR"),
+            "Transparency": ("tran", "TRAN"),
+            "Refraction Index": ("rind", "RIND"),
+            "Refraction Blur": ("tblr", "TBLR"),
+            "Translucency": ("trnl", "TRNL"),
+            "Diffuse Sharpness": ("shrp", "SHRP"),
+            "Bump": (None, "BUMP"),
+            "Bump Height": ("bump", None),
+            "Normal": (None, "NORM"),
+        },
+        "Principled BSDF": {
+            "Color": ("colr", "COLR"),
+            "Roughness": ("roughness", "Roughness"),
+            "Metallic": ("metallic", "Metallic"),
+            "Specular": ("spec", "SPEC"),
+            "Luminous": ("lumi", "LUMI"),
+            "Luminous Color": ("lumi_colr", "Luminous Color"),
+            "Transparency": ("tran", "TRAN"),
+            "Refraction Index": ("rind", "RIND"),
+            "Translucency": ("trnl", "TRNL"),
+            "Bump": (None, "BUMP"),
+            "Bump Height": ("bump", None),
+            "Normal": (None, "NORM"),
+        },
+        "Dielectric": {
+            "Color": ("colr", "COLR"),
+            "Roughness": ("roughness", "Roughness"),
+            "Refraction Index": ("rind", "RIND"),
+            "Bump": (None, "BUMP"),
+            "Bump Height": ("bump", None),
+            "Normal": (None, "NORM"),
+        },
     }
-    # Other materials give the remaining names a different meaning.
-    OTHER = {"Color": STANDARD["Color"]}
+    # The names above could have a different meaning in any other material.
+    OTHER = {"Color": ("colr", "COLR"), "Normal": (None, "NORM")}
+    COLORS = ("colr", "lumi_colr")
+
+    # The clips inside image nodes have no ID, they are given one from here.
+    FIRST_NODE_CLIP = 0x1000000
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.file_types = [b"LWO3"]
 
+    def read_clip_path(self, form):
+        """Return the path of the image in a clip, or None."""
+        for b in form:
+            if b.name in (b"STIL", b"UDIM"):
+                return b.value.string
+            elif b"ISEQ" == b.name:
+                # Use the first image of the sequence.
+                data = b.value.data
+                digits, _, _, _, start = struct.unpack(">BBhHh", data[:8])
+                prefix, offset = read_string(data, 10)
+                suffix = read_string(data, offset)[0]
+                return f"{prefix}{start:0{digits}d}{suffix}"
+        names = [b.name for b in form]
+        self.error(f"Unsupported Clip: {names}")
+        return None
+
     def read_clip(self, form):
         """Read texture clip path"""
         (c_id,) = form.value.unpack(">I")
-        still = form.find(b"STIL")
-        if still is None:
-            names = [b.name for b in form]
-            self.error(f"Unsupported Clip {c_id}: {names}")
-            return
-        self.clips[c_id] = still.value.string
+        path = self.read_clip_path(form)
+        if path is not None:
+            self.clips[c_id] = path
+
+    def read_node_clip(self, form):
+        """Read the clip inside an image node, and return its ID."""
+        path = self.read_clip_path(form)
+        if path is None:
+            return None
+        for c_id in self.clips:
+            if path == self.clips[c_id]:
+                return c_id
+        c_id = max([self.FIRST_NODE_CLIP - 1, *self.clips]) + 1
+        self.clips[c_id] = path
+        return c_id
 
     def read_position(self, form):
         """Read the placement of a texture."""
@@ -85,10 +153,10 @@ class LWO3(LWO2):
                 (p.csys,) = b.unpack(">h")
         return p
 
-    def read_texture(self, form, channel):
+    def read_texture(self, form, name):
         """Read one texture layer, the BLOK of a surface attribute."""
         texture = _surf_texture()
-        texture.channel = channel
+        texture.channel = name
         for b in form:
             if b.name in (b"IMAP", b"PROC", b"GRAD", b"SHDR"):
                 texture.type = b.name.decode("ascii")
@@ -118,7 +186,6 @@ class LWO3(LWO2):
     def read_attribute(self, form, node):
         """Read one named attribute, its value and its texture layers."""
         name = form.find(b"NAME").string
-        channel = self.STANDARD.get(name, (None, None))[1]
         valu = form.find(b"VALU")
         if valu is None:
             return
@@ -130,9 +197,15 @@ class LWO3(LWO2):
                 node.values[name] = struct.unpack(
                     f">{count}d", b.value.data[4 : 4 + 8 * count]
                 )
+            elif ANON == b.name:
+                # The type, which for these types has the value after it.
+                kind, offset = read_string(b.data)
+                fmt = {"int": ">I", "double": ">d"}.get(kind)
+                if fmt and len(b.data) >= offset + struct.calcsize(fmt):
+                    node.values[name] = struct.unpack_from(fmt, b.data, offset)
             elif b"TXTR" == b.name:
                 node.textures[name] = [
-                    self.read_texture(blok, channel or name)
+                    self.read_texture(blok, name)
                     for blok in b
                     if b"BLOK" == blok.name
                 ]
@@ -144,6 +217,48 @@ class LWO3(LWO2):
                 self.read_attribute(b, node)
             elif b.is_form:
                 self.read_attributes(b, node)
+
+    def read_image_value(self, form):
+        """Return the floats of an image node setting, and its envelope."""
+        data = form.find(b"VPRM").find(b"VPVL").value.data
+        return struct.unpack(f">{len(data) // 4}fh", data)
+
+    def read_image(self, form, node):
+        """
+        Read the data of an image node, as a texture.
+
+        The clip is held in the node, it doesn't refer to a top level clip.
+        """
+        texture = _surf_texture()
+        p = texture.position
+        for b in form:
+            if b"IIMG" == b.name:
+                clip = b.find(b"CLIP")
+                if clip is not None:
+                    texture.clipid = self.read_node_clip(clip)
+                    node.image = texture
+            elif b"IOPC" == b.name:
+                texture.opac = self.read_image_value(b)[0]
+            elif b"IINV" == b.name:
+                (texture.nega,) = b.unpack(">I")
+            elif b"IMAP" == b.name:
+                (texture.projection,) = b.unpack(">I")
+            elif b"IAXS" == b.name:
+                (texture.axis,) = b.unpack(">I")
+            elif b"ISCL" == b.name:
+                p.size = self.read_image_value(b)
+            elif b"IPOS" == b.name:
+                p.cntr = self.read_image_value(b)
+            elif b"IROT" == b.name:
+                p.rota = self.read_image_value(b)
+            elif b"IFAL" == b.name:
+                p.fall = (0,) + self.read_image_value(b)
+            elif b"IREF" == b.name:
+                p.oref = b.string
+            elif b"IWRL" == b.name:
+                (p.csys,) = b.unpack(">I")
+            elif b"IUVI" == b.name:
+                texture.uvname = b.string
 
     def read_node_tags(self, form, node):
         t = _obj_nodeTag()
@@ -157,7 +272,10 @@ class LWO3(LWO2):
             elif b"NMOD" == b.name:  # Mode
                 (t.mode,) = b.unpack(">I")
             elif b"NDTA" == b.name:  # Data
-                self.read_attributes(b, node)
+                if node.name in ("Image", "NormalMap"):
+                    self.read_image(b, node)
+                else:
+                    self.read_attributes(b, node)
             elif b"NPRW" == b.name:  # Preview
                 t.preview = b.string
             elif b"NCOM" == b.name:  # Comment
@@ -221,6 +339,19 @@ class LWO3(LWO2):
                 self.debug(f"Unimplemented Node Block: {b.name}")
         return n
 
+    def add_image(self, surf, connection, channel):
+        """Add the image at the other end of a connection as a texture."""
+        source = surf.nodes.find(connection.inputnodename)
+        if source is None or source.image is None or source.image.clipid is None:
+            name = source.name if source else connection.inputnodename
+            self.debug(f"Surface {surf.name}: {channel} from {name} is not read")
+            return
+        # One image can be connected to more than one input.
+        texture = copy.copy(source.image)
+        texture.channel = channel
+        texture.output = connection.inputoutputname
+        surf.textures.setdefault(channel, []).append(texture)
+
     def apply_material(self, surf):
         """Copy the values of the surface's material node to the surface."""
         node = surf.nodes.material
@@ -228,8 +359,9 @@ class LWO3(LWO2):
             self.warning(f"Surface {surf.name}: no material node found")
             return
 
-        attributes = self.STANDARD
-        if not "Standard" == node.name:
+        surf.material = node.name
+        attributes = self.MATERIALS.get(node.name)
+        if attributes is None:
             attributes = self.OTHER
             self.warning(
                 f"Surface {surf.name}: only the color of a "
@@ -239,9 +371,21 @@ class LWO3(LWO2):
         for name, (key, channel) in attributes.items():
             if key and name in node.values:
                 value = node.values[name]
-                setattr(surf, key, value if "colr" == key else value[0])
+                setattr(surf, key, value if key in self.COLORS else value[0])
             if channel and node.textures.get(name):
                 surf.textures[channel] = node.textures[name]
+                for texture in surf.textures[channel]:
+                    texture.channel = channel
+
+        for c in surf.nodes.connections:
+            if node.tag.name == c.name:
+                channel = attributes.get(c.inputname, (None, None))[1]
+            elif "Surface" == c.name:
+                channel = {"Normal": "NORM", "Bump": "BUMP"}.get(c.inputname)
+            else:
+                continue
+            if channel:
+                self.add_image(surf, c, channel)
 
     def read_surf(self, form):
         """Read the object's surface data."""
@@ -274,6 +418,8 @@ class LWO3(LWO2):
                 self.read_surf(form)
             elif b"CLIP" == form.name:
                 self.read_clip(form)
+            elif b"ENVL" == form.name:
+                self.debug(f"Unimplemented FORM: {form.name}")
             else:
                 self.error(f"Unsupported FORM: {form.name}")
         elif b"OTAG" == self.chunkname:

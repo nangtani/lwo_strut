@@ -10,7 +10,7 @@ The subsequent conversion into a blender format has been excised so there is no 
 
 This code can be run on a standard python install, and is tested from 3.8 to 3.13. Please refer to the CI session to see it in operation.
 
-The LWOB, LWLO, LWO2 and LWO3 formats are read. For LWO3 the surface values and textures come from the "Standard" material node. For any other material only the color is copied to the surface, its remaining values are kept in `surf.nodes`.
+The LWOB, LWLO, LWO2 and LWO3 formats are read. For LWO3 the surface values and textures come from the material node that is connected to the surface. "Standard", "Principled BSDF" and "Dielectric" are supported, for any other material only the color is copied to the surface. Every value that was read, of every node, is in `surf.nodes`. Images and normal maps that are connected to the material are in `surf.textures`.
 
     from lwo_strut.lwoObject import lwoObject
     

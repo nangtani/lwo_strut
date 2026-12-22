@@ -174,8 +174,142 @@ def test_material_nodes(tmp_path):
 def test_other_material(tmp_path):
     """Only the color is used, the rest is kept on the node."""
     entries = entry(b"Color", 0.1, 0.2, 0.3), entry(b"Specular", 0.7)
-    infile = write_lwo(tmp_path / "o.lwo", b"LWO3", material(b"Principled", *entries))
+    infile = write_lwo(tmp_path / "o.lwo", b"LWO3", material(b"Skin", *entries))
     surf = read(infile).surfs["paint"]
     assert surf.colr == (0.1, 0.2, 0.3)
     assert surf.spec == 0.0
     assert surf.nodes.material.values["Specular"] == (0.7,)
+
+
+def text(s):
+    s = s.encode() + b"\0"
+    return s + b"\0" * (len(s) % 2)
+
+
+def node(server, name, data):
+    tag = form(b"NTAG", block(b"NNME", text(name)), form(b"NDTA", data))
+    return block(b"NSRV", text(server)) + tag
+
+
+def link(source, output, target, name):
+    return (
+        block(b"INME", text(target))
+        + block(b"IINM", text(name))
+        + block(b"IINN", text(source))
+        + block(b"IONM", text(output))
+    )
+
+
+def surface(nodes, links):
+    return form(
+        b"SURF",
+        block(ANON, b"paint\0\0\0"),
+        form(b"NODS", form(b"NNDS", *nodes), form(b"NCON", *links)),
+    )
+
+
+def setting(name, *values):
+    """An image node setting, laid out as LightWave writes it."""
+    data = struct.pack(f">{len(values)}fH", *values, 0)
+    return form(
+        name,
+        form(
+            b"VPRM",
+            block(ANON, struct.pack(">2L", 3, 0)),
+            form(b"VPVL", block(ANON, data)),
+        ),
+    )
+
+
+def image(clip):
+    return b"".join(
+        [
+            setting(b"IOPC", 0.5),
+            block(b"IINV", struct.pack(">L", 1)),
+            form(b"IIMG", form(b"CLIP", clip, block(b"FLAG", b"\0\0\0\x80"))),
+            block(b"IMAP", struct.pack(">L", 5)),
+            block(b"IAXS", struct.pack(">L", 2)),
+            setting(b"ISCL", 1.0, 2.0, 3.0),
+            block(b"IUVI", text("UVChannel_1")),
+        ]
+    )
+
+
+def still(path):
+    return form(b"STIL", block(ANON, text(path)))
+
+
+def test_principled_material(tmp_path):
+    thin = form(
+        b"ENTR",
+        block(b"NAME", text("Thin")),
+        form(b"VALU", block(ANON, b"int\0" + struct.pack(">L", 1))),
+    )
+    used = [
+        entry(b"Color", 0.1, 0.2, 0.3),
+        entry(b"Roughness", 0.4),
+        entry(b"Metallic", 0.6),
+        entry(b"Luminous", 2.0),
+        entry(b"Luminous Color", 0.7, 0.8, 0.9),
+        thin,
+    ]
+    nodes = [
+        node("Surface", "Surface", b""),
+        node("Standard", "Standard (1)", entry(b"Color", 1.0, 0.0, 0.0)),
+        node("Principled BSDF", "Principled BSDF (1)", entry(b"Color", 0.0, 1.0, 0.0)),
+        node("Principled BSDF", "Principled BSDF (2)", b"".join(used)),
+        node("Image", "Image (1)", image(still("C:a/color.png"))),
+        node("Image", "Image (2)", image(still("C:a/shared.png"))),
+        node("Image", "Image (3)", image(still("C:a/unused.png"))),
+        node("NormalMap", "NormalMap (1)", image(still("C:a/normal.png"))),
+        node("Turbulence", "Turbulence (1)", b""),
+    ]
+    links = [
+        link("Principled BSDF (2)", "Material", "Surface", "Material"),
+        link("NormalMap (1)", "Normal", "Surface", "Normal"),
+        link("Image (1)", "Color", "Principled BSDF (2)", "Color"),
+        link("Image (2)", "Red", "Principled BSDF (2)", "Roughness"),
+        link("Image (2)", "Color", "Principled BSDF (2)", "Metallic"),
+        link("Turbulence (1)", "Color", "Principled BSDF (2)", "Luminous Color"),
+    ]
+    clip = form(b"CLIP", block(ANON, struct.pack(">L", 3)), still("C:a/color.png"))
+    infile = write_lwo(tmp_path / "p.lwo", b"LWO3", clip, surface(nodes, links))
+    x = read(infile)
+    surf = x.surfs["paint"]
+
+    # Not the leftover materials, which are in the file before it.
+    assert surf.material == "Principled BSDF"
+    assert surf.colr == (0.1, 0.2, 0.3)
+    assert (surf.roughness, surf.metallic, surf.lumi) == (0.4, 0.6, 2.0)
+    assert surf.lumi_colr == (0.7, 0.8, 0.9)
+    assert surf.nodes.material.values["Thin"] == (1,)
+
+    found = {
+        channel: [(x.clips[t.clipid], t.output, t.channel) for t in textures]
+        for channel, textures in surf.textures.items()
+    }
+    assert found == {
+        "COLR": [("C:a/color.png", "Color", "COLR")],
+        "Roughness": [("C:a/shared.png", "Red", "Roughness")],
+        "Metallic": [("C:a/shared.png", "Color", "Metallic")],
+        "NORM": [("C:a/normal.png", "Normal", "NORM")],
+    }
+    (texture,) = surf.textures["COLR"]
+    assert texture.clipid == 3  # The same image as the top level clip
+    assert (texture.opac, texture.nega) == (0.5, 1)
+    assert (texture.projection, texture.axis, texture.uvname) == (5, 2, "UVChannel_1")
+    assert texture.position.size == (1.0, 2.0, 3.0, 0)
+
+
+def test_image_sequence(tmp_path):
+    # Digits, flags, offset, reserved, start and end, as in a real file.
+    header = bytes.fromhex("04110000000000010032")
+    data = header + text("F:Objects/shed_") + text(".png")
+    clip = form(
+        b"CLIP",
+        block(ANON, struct.pack(">L", 38)),
+        form(b"ISEQ", block(ANON, data)),
+        block(b"TIME", b"\0" * 20),
+    )
+    x = read(write_lwo(tmp_path / "i.lwo", b"LWO3", clip))
+    assert x.clips == {38: "F:Objects/shed_0001.png"}

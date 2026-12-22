@@ -683,6 +683,8 @@ class LWO2(LWOBase):
                 self.debug(f"Unimplemented tag_type: {tag_type}")  
             elif tag_type == b"SKCL":  # pragma: no cover
                 self.debug(f"Unimplemented tag_type: {tag_type}")  
+            elif tag_type == b"SMGP":  # pragma: no cover
+                self.debug(f"Unimplemented tag_type: {tag_type}")  
             elif tag_type == b"SKID":  # pragma: no cover
                 self.debug(f"Unimplemented tag_type: {tag_type}")  
             elif tag_type == b"TXUV":  # pragma: no cover

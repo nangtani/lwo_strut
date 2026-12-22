@@ -217,6 +217,7 @@ class _surf_texture(_lwo_base):
         self.func = None
         self.image = None
         self.nega = None
+        self.output = None  # For an LWO3 image node, the output that is used
 
     def lwoprint(self, indent=0):  # debug: no cover
         print(f"TEXTURE")
@@ -296,12 +297,14 @@ class _obj_nodeserver(_lwo_base):
         "tag",
         "values",
         "textures",
+        "image",
     )
     def __init__(self):
         self.name = ""
         self.tag = None
         self.values = {}
         self.textures = {}
+        self.image = None  # The texture of an Image or NormalMap node
     
 class _obj_node(_lwo_base):
     """The node network of a surface."""
@@ -318,14 +321,23 @@ class _obj_node(_lwo_base):
         self.servers = []
         self.connections = []
 
+    def find(self, name):
+        """Return the node with this name, or None."""
+        for node in self.servers:
+            if node.tag and node.tag.name == name:
+                return node
+        return None
+
     @property
     def material(self):
-        """The node connected to the Material input of the Surface node."""
+        """
+        The node connected to the Material input of the Surface node.
+
+        Surfaces often hold other material nodes, that aren't connected.
+        """
         for c in self.connections:
             if "Surface" == c.name and "Material" == c.inputname:
-                for node in self.servers:
-                    if node.tag and node.tag.name == c.inputnodename:
-                        return node
+                return self.find(c.inputnodename)
         return None
 
 class LWOBlock:
