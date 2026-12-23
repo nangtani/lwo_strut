@@ -183,10 +183,29 @@ new.write()                               # Or write("other.lwo")
 
 - The values are the ones described above, with Y and Z swapped. `layer.pol_types` sets the type of the polygons: `[("SUBD", 0, 1)]` makes the first one a Catmull-Clark polygon, `PTCH` is for subpatches. They are `FACE` without it.
 - A changed value is written, also in an object that was read. The `raw` lists are only used for what isn't understood. Set `surf.angle` and `surf.texture_blocks`, because `surf.smooth` and `surf.textures` are made from these. An attribute that is `None` isn't written.
-- Nodes are written as they were read, changes to them are ignored.
+- Nodes that were read are written as they were, changes to them are ignored. A new network can have `Image` and `NormalMap` nodes, that is the only way to give a surface a normal map. There is an example below.
 - `write` raises an error for a polygon with a point or a tag that doesn't exist. No file is made then.
 - Hidden layers are lost if `load_hidden` was `False` for reading.
 - The order of the chunks can be different from the file that was read. If a file has an `RGB` and an `RGBA` map with the same name they become one map.
+
+This adds a normal map to the surface of the triangle:
+
+```python
+from lwo_strut.lwoBase import _obj_node, _obj_nodeName, _obj_nodeserver
+
+new.clips[2] = "Images/normals.png"
+node = _obj_nodeserver()
+node.name = "NormalMap"                 # The type, node.tag can give it a name
+node.image = _surf_texture()
+node.image.clipid = 2
+node.image.uvname = "UV"
+link = _obj_nodeName()                  # From the node to the surface
+link.inputnodename, link.inputoutputname = "NormalMap", "Normal"
+link.name, link.inputname = "Surface", "Normal"
+surf.nodes = _obj_node()
+surf.nodes.servers = [node]
+surf.nodes.connections = [link]
+```
 
 ## Scenes
 
