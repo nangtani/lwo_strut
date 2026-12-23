@@ -963,11 +963,12 @@ class lwsScene(_scene_settings):
                     return item, (item.envelopes.get(keyword) or [None])[0], keyword
         return None, None, None
 
-    def evaluate(self, envelope, time, is_angle=False, using=()):
+    def evaluate(self, envelope, time, is_angle=False, strict=False, using=()):
         """Return the value of an envelope at this time, with its expression.
 
         An envelope with an angle is in radians, but expressions have degrees. The keys
-        are used if an expression has something that isn't in the scene.
+        are used if an expression has something that isn't in the scene, or with strict
+        there is an ExpressionError.
         """
         value = envelope.evaluate(time)
         if any(envelope is x for x in using):
@@ -983,7 +984,7 @@ class lwsScene(_scene_settings):
             if other is None:
                 return item.number(key)
             angle = key in (3, 4, 5)
-            result = self.evaluate(other, time, angle, (*using, envelope))
+            result = self.evaluate(other, time, angle, using=(*using, envelope))
             return math.degrees(result) if angle else result
 
         try:
@@ -992,6 +993,8 @@ class lwsScene(_scene_settings):
                 return value
             result = evaluate(tree, lookup)
         except ExpressionError as err:
+            if strict:
+                raise
             self.l.debug(f"Expression isn't used: {err}")
             return value
         return math.radians(result) if is_angle else result

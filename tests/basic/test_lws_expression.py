@@ -178,6 +178,8 @@ def test_expressions_that_are_not_used(tmp_path):
     # The one that depends on itself uses its keys for that.
     assert position == (2, 2, 3)
     assert rotation == (4, 0, 0)
+    with pytest.raises(ExpressionError, match="B.Scale.X"):
+        x.evaluate(x.objects[0].channels[3], 0, strict=True)
 
 
 def test_cone_angle(tmp_path):
