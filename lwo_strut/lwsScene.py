@@ -290,6 +290,14 @@ class _scene_item(_scene_settings):
         # Envelopes, 0 to 2 are the position, 3 to 5 the rotation, 6 to 8 the scale
         self.channels = {}
 
+    def motion(self, time):
+        """The position, rotation and scale at this time, in seconds."""
+        values = [1.0 if i > 5 else 0.0 for i in range(9)]
+        for i, envelope in self.channels.items():
+            if i < 9 and envelope.keys:
+                values[i] = envelope.evaluate(time)
+        return tuple(values[:3]), tuple(values[3:6]), tuple(values[6:])
+
 
 class _scene_object(_scene_item):
     """An object, or a null if the path is None."""
