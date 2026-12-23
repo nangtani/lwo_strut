@@ -527,3 +527,40 @@ def test_morphs_are_relative_to_the_pivot(tmp_path):
     # Y and Z are swapped.
     assert x.layers[0].pnts == [[0, 0, 0]]
     assert x.layers[0].morphs == {"a": [[0, 1, 3, 2]], "r": [[0, 1, 3, 2]]}
+
+
+def test_node_layers(tmp_path):
+    """The layers in an LWO2 Color Layer node are read like those of a surface."""
+
+    def layer(kind, ordinal, *blocks):
+        header = ordinal + sub(b"CHAN", b"txtr") + sub(b"OPAC", "HfH", 0, 0.5, 0)
+        return sub(b"BLOK", sub(kind, header + sub(b"ENAB", "H", 1)) + b"".join(blocks))
+
+    image = layer(b"IMAP", b"*\x80\0\0", sub(b"IMAG", "H", 0))
+    value = layer(
+        b"PROC",
+        b"*\x90\0\0",
+        sub(b"VALU", "fff", 0.25, 0.5, 1),
+        sub(b"FUNC", b"Value\0"),
+    )
+    layers = sub(b"IWAT", sub(b"TBLK", image + value)) + sub(b"IWAL", b"")
+    tag = sub(b"NNME", b"Color Layer (1)\0") + sub(b"NDTA", sub(b"CTEX", layers))
+    nodes = sub(b"NNDS", sub(b"NSRV", b"Color Layer\0") + sub(b"NTAG", tag))
+    surf = block(b"SURF", b"a\0\0\0" + sub(b"NODS", nodes))
+    x = read(write_lwo(tmp_path / "x.lwo", b"LWO2", surf))
+    node = x.surfs["a"].nodes.find("Color Layer (1)")
+    first, second = node.textures["CTEX"]
+    assert (first.type, first.clipid, first.opac) == ("IMAP", 0, 0.5)
+    assert (second.type, second.func, second.valu) == ("PROC", "Value", (0.25, 0.5, 1))
+    assert second.ordinal == b"*\x90"
+    assert node.settings["CTEX"] == layers
+    assert x.surfs["a"].textures == {}
+
+
+@pytest.mark.parametrize("data", [b"IWAT\0\0", b"IWAT\0\4TBLK"])
+def test_cut_short_node_layers(tmp_path, data):
+    tag = sub(b"NNME", b"T (1)\0") + sub(b"NDTA", sub(b"CTEX", data))
+    nodes = sub(b"NNDS", sub(b"NSRV", b"T\0") + sub(b"NTAG", tag))
+    surf = block(b"SURF", b"a\0\0\0" + sub(b"NODS", nodes))
+    x = read(write_lwo(tmp_path / "x.lwo", b"LWO2", surf))
+    assert x.surfs["a"].nodes.find("T (1)").textures == {"CTEX": []}
