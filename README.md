@@ -112,6 +112,7 @@ for node in nodes.servers:
     node.name, node.tag.name              # Type and name of the node
     node.settings                         # Values, by block name
     node.image                            # Texture of an Image or NormalMap node
+    node.textures                         # Texture layers, of a Color Layer node and others
 
 for c in nodes.connections:               # The output of one node to the input of another
     c.inputnodename, c.inputoutputname, c.name, c.inputname
