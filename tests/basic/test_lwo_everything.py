@@ -359,8 +359,9 @@ def test_vertex_maps_and_tags(tmp_path):
         layer(0, 0, 0.0),
         block(b"PTAG", b"PART" + struct.pack(">2H", 0, 1)),
         block(b"VMAP", b"PICK\0\0set\0" + struct.pack(">2H", 0, 2)),
-        block(b"VMAP", b"RGBA\0\4c\0" + struct.pack(">H4f", 1, 1, 0, 0, 0.5)),
+        # This is for the map after it, LightWave has it in that order.
         block(b"VMPA", struct.pack(">II", 1, 6)),
+        block(b"VMAP", b"RGBA\0\4c\0" + struct.pack(">H4f", 1, 1, 0, 0, 0.5)),
         block(b"VMAD", b"WGHT\0\1w\0" + struct.pack(">HHf", 1, 0, 0.5)),
         block(b"POLS", b"CURV" + struct.pack(">3H", 0x0402, 0, 1)),
         block(b"PTAG", b"SURF" + struct.pack(">2H", 0, 1)),

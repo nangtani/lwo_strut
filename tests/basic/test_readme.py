@@ -2,8 +2,13 @@
 
 import re
 
+from lwo_strut.lwoObject import lwoObject
 
-def test_readme_examples(capsys):
+
+def test_readme_examples(capsys, tmp_path, monkeypatch):
+    # The new file of the example goes here.
+    write = lwoObject.write
+    monkeypatch.setattr(lwoObject, "write", lambda x: write(x, tmp_path / "x.lwo"))
     with open("README.md", encoding="utf-8") as f:
         readme = f.read()
     examples = re.findall(r"```python\n(.*?)```", readme, re.S)
@@ -21,3 +26,9 @@ def test_readme_examples(capsys):
     image = names["z"].surfs["Side0"].textures["COLR"][0].image
     assert image == names["z"].ch.images[1]
     assert image.endswith("1_noalpha.png")
+
+    x = lwoObject(str(tmp_path / "x.lwo"))
+    x.read()
+    assert x.layers[0].pnts == [[0, 0, 0], [1, 0, 0], [0, 0, 1]]
+    assert x.clips == {1: "Images/paint.png"}
+    assert x.surfs["Paint"].textures["COLR"][0].uvname == "UV"
