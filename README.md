@@ -171,7 +171,7 @@ for channel, envelope in box.channels.items():
     envelope.keys                         # [(seconds, value, shape, parameters), ...]
     envelope.evaluate(0.5)                # The value at any time, in seconds
 
-position, rotation, scale = s.objects[0].motion(s.current_frame / s.fps)
+position, rotation, scale = s.motion(s.objects[0], s.current_frame / s.fps)
 ```
 
 - Scenes from before LightWave 6 (`LWSC` version 1), and from LightWave 6 and later (versions 3, 5 and 8) are read into the same attributes.
@@ -179,7 +179,8 @@ position, rotation, scale = s.objects[0].motion(s.current_frame / s.fps)
 - The axes are the ones of the file. Unlike the points of an object, Y and Z aren't swapped.
 - Angles are in radians and times in seconds, whatever the version. Colors are from 0 to 1.
 - Lights have a `type`, `color`, `intensity`, `falloff`, `range`, `cone_angle` and `edge_angle`. Cameras have a `zoom_factor`, `aperture_height`, `frame_size` and `pixel_aspect`. They are `None` if the file doesn't have them.
-- `evaluate` and `motion` follow the curve between the keys. They don't use plugins, targets or IK.
+- `evaluate` and `motion` follow the curve between the keys. `s.motion` also uses the expressions, `item.motion` only the keys. They don't use plugins, targets or IK.
+- `s.expressions` has the text of the expressions, and `s.sliders` the envelopes of the sliders (master channels) that they use. `s.get_expression(envelope)` returns one as a tree, see `lwsExpression.py`.
 - If one of these values changes over time it's the one of the first key. The keys are in `item.envelopes`, by the keyword in the file.
 - `s.fps`, `s.first_frame`, `s.last_frame` and `s.current_frame` are the timing of the scene.
 
