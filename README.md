@@ -2,15 +2,16 @@
 
 # lwo_strut
 
-A parser for LightWave object files (`.lwo`) and scene files (`.lws`), in plain Python. It reads a file into Python objects: the layers, points, polygons, vertex maps, surfaces, textures, nodes and images.
+A parser for LightWave object files (`.lwo`) and scene files (`.lws`), in plain Python. It reads a file into Python objects: the layers, points, polygons, vertex maps, surfaces, textures, nodes and images. It can also write these objects to an `LWO2` file.
 
-The code started as the reading half of the LightWave importer for Blender. The half that made Blender objects was removed, so `bpy` isn't needed. It only reads files, it can't write them.
+The code started as the reading half of the LightWave importer for Blender. The half that made Blender objects was removed, so `bpy` isn't needed.
 
-| Format | LightWave version |
-| --- | --- |
-| `LWOB`, `LWLO` | before 6 |
-| `LWO2` | 6 and later |
-| `LWO3` | 2018 and later |
+| Format | LightWave version | Read | Written |
+| --- | --- | --- | --- |
+| `LWOB`, `LWLO` | before 6 | Yes | No |
+| `LWO2` | 6 and later | Yes | Yes |
+| `LWO3` | 2018 and later | Yes | No |
+| `LWSC` (`.lws`) | all | Yes | No |
 
 ## Install
 
@@ -146,6 +147,46 @@ If an image isn't found this raises `lwoNoImageFoundException`. Set `x.ch.cancel
 The parser reads as much as it can, and leaves it to your code to use what it needs. Blocks that it doesn't understand are kept as raw data. The `dict` of an object has the basic values, and `details` has all of them. Surfaces, textures, nodes, clips and envelopes also have a `raw` list, with every block as it is in the file.
 
 [`lwo_strut/lwoFields.py`](lwo_strut/lwoFields.py) lists the attribute that each block is kept in. The file formats are described in the [wiki](https://github.com/nangtani/lwo_strut/wiki).
+
+## Writing objects
+
+`write` makes an `LWO2` file, from a file of that version that was read or from nothing. This is a new object with one triangle:
+
+```python
+from lwo_strut.lwoBase import _obj_layer, _obj_surf, _surf_texture
+
+new = lwoObject("triangle.lwo")
+new.tags.append("Paint")
+
+layer = _obj_layer()
+layer.name = "Triangle"
+layer.pnts = [[0, 0, 0], [1, 0, 0], [0, 0, 1]]
+layer.pols = [[0, 1, 2]]
+layer.surf_tags = {0: [0]}                # Tag 0, "Paint", for polygon 0
+layer.uvmaps_vmap["UV"] = {"PointMap": {0: (0, 0), 1: (1, 0), 2: (0, 1)}}
+new.layers.append(layer)
+
+surf = _obj_surf()
+surf.name = "Paint"                       # The same name as the tag
+surf.colr = (1, 0.5, 0)
+surf.angle = 0.5                          # Smooth up to this angle, in radians
+new.surfs[surf.name] = surf
+
+new.clips[1] = "Images/paint.png"
+image = _surf_texture()                   # An image on the color
+image.clipid = 1
+image.uvname = "UV"
+surf.texture_blocks.append(image)
+
+new.write()                               # Or write("other.lwo")
+```
+
+- The values are the ones described above, with Y and Z swapped. `layer.pol_types` sets the type of the polygons: `[("SUBD", 0, 1)]` makes the first one a Catmull-Clark polygon, `PTCH` is for subpatches. They are `FACE` without it.
+- A changed value is written, also in an object that was read. The `raw` lists are only used for what isn't understood. Set `surf.angle` and `surf.texture_blocks`, because `surf.smooth` and `surf.textures` are made from these. An attribute that is `None` isn't written.
+- Nodes are written as they were read, changes to them are ignored.
+- `write` raises an error for a polygon with a point or a tag that doesn't exist. No file is made then.
+- Hidden layers are lost if `load_hidden` was `False` for reading.
+- The order of the chunks can be different from the file that was read. If a file has an `RGB` and an `RGBA` map with the same name they become one map.
 
 ## Scenes
 
