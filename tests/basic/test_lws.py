@@ -251,7 +251,7 @@ def test_envelopes(tmp_path):
     e = light.channels[0]
     assert e.keys == [(0, 0, "TCB", ()), (2, 1, "BEZ2", (1, 2, 3))]
     assert (e.pre, e.post) == (0, 3)
-    assert e.plugins == [("LW_Cycler", 0, [])]
+    assert e.plugins == [("LW_Cycler", 0, ["0"])]
     assert light.color == (0.25, 0.5, 1)
     shapes = [e.keys[0][2] for e in light.envelopes["LightColor"]]
     assert shapes == ["LINE", "STEP", None]
