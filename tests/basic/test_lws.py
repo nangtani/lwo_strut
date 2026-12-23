@@ -332,3 +332,25 @@ def test_unsupported(tmp_path, data):
     infile.write_bytes(data)
     with pytest.raises(lwoUnsupportedFileException):
         lwsScene(str(infile)).read()
+
+
+def test_joined_lines(tmp_path):
+    # This is how LightWave writes them.
+    bone = ["AddBone", "BoneName Elbow", "HController 3", "HLimits -12 170"]
+    x = read(
+        tmp_path,
+        "AddNullObject A",
+        "AddNullObject B",
+        *bone,
+        "HJointStiffness 0.5PController 3",
+        "PJointStiffness 0ParentItem 10000000",
+    )
+    assert x.bones[0].parent == x.objects[0].id
+    assert x.bones[0].numbers("HJointStiffness") == [0.5]
+    assert x.bones[0].integer("PController") == 3
+
+
+def test_bones_from(tmp_path):
+    lines = ["AddNullObject A", "UseBonesFrom 2", "AddNullObject B"]
+    x = read(tmp_path, *lines)
+    assert [i.bones_from for i in x.objects] == [x.objects[1].id, None]
