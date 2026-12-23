@@ -2,7 +2,7 @@
 
 # lwo_strut
 
-A parser for LightWave object files (`.lwo`) and scene files (`.lws`), in plain Python. It reads a file into Python objects: the layers, points, polygons, vertex maps, surfaces, textures, nodes and images. It can also write these objects to an `LWO2` file.
+A parser for LightWave object files (`.lwo`) and scene files (`.lws`), in plain Python. It reads a file into Python objects: the layers, points, polygons, vertex maps, surfaces, textures, nodes and images. It can also write these objects to an `LWO2` file, and scenes to an `LWSC` file.
 
 The code started as the reading half of the LightWave importer for Blender. The half that made Blender objects was removed, so `bpy` isn't needed.
 
@@ -11,7 +11,7 @@ The code started as the reading half of the LightWave importer for Blender. The 
 | `LWOB`, `LWLO` | before 6 | Yes | No |
 | `LWO2` | 6 and later | Yes | Yes |
 | `LWO3` | 2018 and later | Yes | No |
-| `LWSC` (`.lws`) | all | Yes | No |
+| `LWSC` (`.lws`) | all | Yes | From LightWave 6 (version 3) |
 
 ## Install
 
@@ -252,6 +252,33 @@ box.numbers("ShadowOptions")              # [7.0]
 box.plugins                               # The type, name and lines of each plugin
 s.numbers("BackdropColor")
 ```
+
+### Writing a scene
+
+`write` makes a scene file, of a scene that was read or of a new one. That is version 5, the one of LightWave 9 to 2015. Scenes from before LightWave 6 can't be written.
+
+```python
+import math
+
+from lwo_strut.lwsScene import CAMERA, OBJECT, _scene_camera, _scene_object, item_id
+
+s = lwsScene("new.lws")
+s.first_frame, s.last_frame, s.current_frame = 0, 60, 0
+
+ship = _scene_object(item_id(OBJECT, 0), "Ship")  # Without a path it is a null
+box = _scene_object(item_id(OBJECT, 1), "Box", "objects/box.lwo", 1)
+box.parent = ship.id
+box.place((0, 1, 5), (math.pi / 2, 0, 0))   # Position and rotation, or fill in channels
+
+camera = _scene_camera(item_id(CAMERA, 0))
+camera.name, camera.zoom_factor = "Camera", 3.2
+camera.settings["MotionBlur"] = ["0"]       # Any other setting, as in the file
+s.items = [ship, box, camera]
+s.write()
+```
+
+- If an attribute has another value than the settings it is used, everything else is written from `settings`, `envelopes`, `blocks` and `plugins`. The exceptions are `expressions`, `sliders` and `slider_ranges`, changes to those aren't written.
+- Settings that LightWave has a default for can be left out.
 
 ## Development
 

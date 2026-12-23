@@ -3,10 +3,13 @@
 import re
 
 from lwo_strut.lwoObject import lwoObject
+from lwo_strut.lwsScene import lwsScene
 
 
 def test_readme_examples(capsys, tmp_path, monkeypatch):
-    # The new file of the example goes here.
+    # The new files of the examples go here.
+    save = lwsScene.write
+    monkeypatch.setattr(lwsScene, "write", lambda x: save(x, tmp_path / "x.lws"))
     write = lwoObject.write
     monkeypatch.setattr(lwoObject, "write", lambda x: write(x, tmp_path / "x.lwo"))
     with open("README.md", encoding="utf-8") as f:
@@ -32,3 +35,10 @@ def test_readme_examples(capsys, tmp_path, monkeypatch):
     assert x.layers[0].pnts == [[0, 0, 0], [1, 0, 0], [0, 0, 1]]
     assert x.clips == {1: "Images/paint.png"}
     assert x.surfs["Paint"].textures["COLR"][0].uvname == "UV"
+
+    scene = lwsScene(str(tmp_path / "x.lws"))
+    scene.read()
+    box = scene.objects[1]
+    assert scene.find(box.parent).name == "Ship"
+    assert box.motion(0)[0] == (0, 1, 5)
+    assert scene.cameras[0].settings["MotionBlur"] == ["0"]
