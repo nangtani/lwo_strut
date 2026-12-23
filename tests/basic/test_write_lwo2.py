@@ -10,6 +10,10 @@ import pytest
 from lwo_strut.lwoBase import (
     _obj_envelope,
     _obj_layer,
+    _obj_node,
+    _obj_nodeName,
+    _obj_nodeserver,
+    _obj_nodeTag,
     _obj_surf,
     _obj_vmap,
     _surf_texture,
@@ -256,6 +260,100 @@ def test_new_object(tmp_path):
     assert gradient.fkey == [(0, (1, 0, 0, 1))]
     assert (procedural.func, procedural.func_data) == ("Value", b"1234")
     assert shader.func == "Fur"
+
+
+def add_node(x, kind, name, output, target, path):
+    """Add an image node to the surface, and connect it."""
+    surf = x.surfs["a"]
+    if surf.nodes is None:
+        surf.nodes = _obj_node()
+    node = _obj_nodeserver()
+    node.name = kind
+    node.tag = _obj_nodeTag()
+    node.tag.name = name
+    node.tag.coords = (-300, 20)
+    node.image = _surf_texture()
+    node.image.clipid = len(x.clips) + 1
+    node.image.uvname = "u"
+    x.clips[node.image.clipid] = path
+    surf.nodes.servers.append(node)
+    link = _obj_nodeName()
+    link.name, link.inputname = "Surface", target
+    link.inputnodename, link.inputoutputname = name, output
+    surf.nodes.connections.append(link)
+    return node.image
+
+
+def test_new_nodes(tmp_path):
+    x = new_object(tmp_path)
+    x.surfs["a"].texture_blocks.append(_surf_texture())
+    normal = add_node(x, "NormalMap", "NormalMap (1)", "Normal", "Normal", "n.png")
+    normal.settings = {"IBMP": (0.5,), "IINY": 1}
+    image = add_node(x, "Image", "Image (1)", "Color", "Reflection", "Images/m.png")
+    image.opac, image.nega, image.wrap = 0.25, 1, (2, 3)
+    image.position.size = (1, 2, 3, 0)
+    x.write()
+
+    y, again = write_again(tmp_path, read(x.filename))
+    surf = again.surfs["a"]
+    assert [b.name for b in surf.raw][-3:] == [b"BLOK", b"VERS", b"NODS"]
+    assert surf.vers == 2003
+    nodes = surf.nodes
+    assert (nodes.version, nodes.root.disabled, nodes.root.zoom) == (1, False, 1.0)
+    assert [n.name for n in nodes.servers] == ["Surface", "NormalMap", "Image"]
+    _, first, second = nodes.servers
+    assert (first.tag.name, first.tag.realname) == ("NormalMap (1)", "NormalMap")
+    assert (first.tag.coords, first.tag.comment) == ((-300, 20), "")
+    assert again.clips[first.image.clipid] == "n.png"
+    assert (first.image.uvname, first.image.projection) == ("u", 5)
+    assert first.settings["IBMP"] == (0.5,)
+    assert [first.image.settings[k] for k in ("IINX", "IINY", "IINZ")] == [0, 1, 0]
+    assert again.clips[second.image.clipid] == "Images/m.png"
+    assert (second.image.opac, second.image.nega) == (0.25, 1)
+    assert second.image.position.size[:3] == (1, 2, 3)
+    assert (second.image.settings["IWTI"], second.image.settings["IHTI"]) == (2, 3)
+    links = [
+        (c.name, c.inputname, c.inputnodename, c.inputoutputname)
+        for c in nodes.connections
+    ]
+    assert links == [
+        ("Surface", "Normal", "NormalMap (1)", "Normal"),
+        ("Surface", "Reflection", "Image (1)", "Color"),
+    ]
+
+
+def test_new_node_without_a_name(tmp_path):
+    x = new_object(tmp_path)
+    add_node(x, "NormalMap", "NormalMap", "Normal", "Normal", "n.png")
+    x.surfs["a"].nodes.servers[0].tag = None
+    x.surfs["a"].vers = 2002
+    x.write()
+    surf = read(x.filename).surfs["a"]
+    assert surf.nodes.find("NormalMap").image.uvname == "u"
+    assert surf.vers == 2002
+
+
+def test_node_errors(tmp_path):
+    x = new_object(tmp_path)
+    add_node(x, "Image", "A", "Color", "Color", "a.png")
+    nodes = x.surfs["a"].nodes
+    (node,) = nodes.servers
+    nodes.servers = []
+    with pytest.raises(ValueError, match="missing node: A"):
+        x.write()
+    nodes.servers = [node, node]
+    with pytest.raises(ValueError, match="same name: A"):
+        x.write()
+    nodes.servers = [node]
+    node.image.clipid = 9
+    with pytest.raises(ValueError, match="image of a node is missing: A"):
+        x.write()
+    node.image = None
+    with pytest.raises(ValueError, match="without an image: A"):
+        x.write()
+    node.name = "Mixer"
+    with pytest.raises(ValueError, match="new Mixer node can't be written"):
+        x.write()
 
 
 def test_changed_values(tmp_path):
