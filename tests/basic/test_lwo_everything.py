@@ -480,6 +480,14 @@ def test_lwob_textures(tmp_path):
     assert list(y.textures.values()) == [[bump]]
 
 
+def test_lwob_without_diffuse(tmp_path):
+    """LightWave 5 leaves out a diffuse value of zero, for glowing surfaces."""
+    surf = block(b"SURF", b"a\0" + sub(b"LUMI", "h", 256))
+    x = read(write_lwo(tmp_path / "x.lwo", b"LWOB", surf))
+    y = x.surfs["a"]
+    assert (y.lumi, y.diff) == (1.0, 0.0)
+
+
 def parameter_block(data):
     """A node setting of an LWO3 file."""
     inner = form(b"VPVL", block(ANON, data))
