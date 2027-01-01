@@ -122,6 +122,39 @@ def test_hidden_first_layer():
     assert len(x.layers[0].pnts) == 8
 
 
+def test_background_layers(tmp_path):
+    """LWLO files have a flag for the active layers, not for the hidden ones."""
+    chunks = [block(b"SRFS", b"a\0b\0c\0")]
+    for index, flags, name in (
+        (1, 1, b"noname\0\0"),
+        (3, 0, b"Old\0"),
+        (6, 1, b"New\0"),
+    ):
+        chunks += [
+            block(b"LAYR", struct.pack(">HH", index, flags) + name),
+            block(b"PNTS", struct.pack(">9f", index, 0, 0, 1, 0, 0, 0, 1, 0)),
+            block(b"POLS", struct.pack(">5h", 3, 0, 1, 2, 1)),
+            block(b"PCHS", struct.pack(">5h", 3, 0, 1, 2, 2)),
+            block(b"CRVS", struct.pack(">5H", 2, 0, 1, 3, 0)),
+        ]
+    # This isn't part of the last layer, which is in the background here.
+    chunks += chunks[6:11] + [block(b"SURF", b"a\0" + b"COLR\0\4\xff\0\0\0")]
+    infile = write_lwo(tmp_path / "layers.lwo", b"LWLO", *chunks)
+
+    x = read(infile, load_hidden=True)
+    assert [y.name for y in x.layers] == ["Layer 1", "Old", "New", "Old"]
+    assert [y.flags for y in x.layers] == [0, 1, 0, 1]
+
+    x = read(infile, load_hidden=False)
+    assert [(y.index, y.name) for y in x.layers] == [(1, "Layer 1"), (6, "New")]
+    assert [y.pnts[0][0] for y in x.layers] == [1, 6]
+    for y in x.layers:
+        assert (len(y.pnts), len(y.pols)) == (3, 2)
+        assert y.surf_tags == {0: [0], 1: [1]}
+        assert len(y.other_pols["CURV"]) == 1
+    assert x.surfs["a"].colr == [1, 0, 0]
+
+
 def test_bone_surface_tags(tmp_path):
     """The surface tags after skelegons aren't for the polygons."""
     infile = write_lwo(

@@ -76,7 +76,7 @@ for tag, polygons in layer.surf_tags.items():
 - `bbox` and `vmaps` aren't changed, they have the axes of the file.
 - UV maps are in `uvmaps_vmap[name]["PointMap"][point]`. Values that are different for each polygon are in `uvmaps_vmad[name]["FaceMap"][polygon][point]`.
 - Weights, vertex colors, morphs and normals are in `wmaps`, `colmaps`, `morphs`, `vnorms` and `lnorms`. Vertex maps of any other type are in `vmaps`.
-- Hidden layers are read too. Set `x.ch.load_hidden = False` before `read()` to skip them.
+- Hidden layers are read too, they have the lowest bit of `layer.flags` set. These are the background layers in an LWLO file. Set `x.ch.load_hidden = False` before `read()` to skip them.
 
 ### Surfaces and textures
 
