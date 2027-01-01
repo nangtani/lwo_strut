@@ -236,6 +236,17 @@ def test_new_scene(tmp_path):
     assert camera.motion(0)[0] == (0, 0, -5)
 
 
+def test_falloff_in_another_version(tmp_path):
+    """On is inverse squared in version 8, the older ones have a number for it."""
+    x = make(tmp_path, "AddLight 20000000", "LightFalloffType 1", version=8)
+    same = rewrite(x, tmp_path)
+    assert same.lights[0].settings["LightFalloffType"] == ["1"]
+    x.version = 5
+    older = rewrite(x, tmp_path)
+    assert older.lights[0].settings["LightFalloffType"] == ["3"]
+    assert older.lights[0].falloff == same.lights[0].falloff == 3
+
+
 def test_settings_without_a_camera(tmp_path):
     """They aren't given to the last light."""
     x = lwsScene(str(tmp_path / "new.lws"))

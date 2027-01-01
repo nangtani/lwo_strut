@@ -239,6 +239,7 @@ position, rotation, scale = s.motion(s.objects[0], s.current_frame / s.fps)
 - The axes are the ones of the file. Unlike the points of an object, Y and Z aren't swapped.
 - Angles are in radians and times in seconds, whatever the version. Colors are from 0 to 1.
 - Lights have a `type`, `color`, `intensity`, `falloff`, `range`, `cone_angle` and `edge_angle`. Cameras have a `zoom_factor`, `aperture_height`, `frame_size` and `pixel_aspect`. They are `None` if the file doesn't have them.
+- The `falloff` of a light is 0 for off, 1 for linear, 2 for inverse distance and 3 for inverse distance squared. Scenes of version 8 only have off and on, which is read as 3.
 - `evaluate` and `motion` follow the curve between the keys. `s.motion` also uses the expressions, `item.motion` only the keys. They don't use plugins, targets or IK.
 - `s.expressions` has the text of the expressions, and `s.sliders` the envelopes of the sliders (master channels) that they use. `s.get_expression(envelope)` returns one as a tree, see `lwsExpression.py`.
 - If one of these values changes over time it's the one of the first key. The keys are in `item.envelopes`, by the keyword in the file.
