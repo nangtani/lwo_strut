@@ -258,6 +258,18 @@ def test_envelopes(tmp_path):
     assert light.type == 1
 
 
+@pytest.mark.parametrize(
+    "version, falloffs", [(1, [0, 1, 2, 3]), (5, [0, 1, 2, 3]), (8, [0, 3, 3, 3])]
+)
+def test_falloff(tmp_path, version, falloffs):
+    """Since version 8 it is only off or on, and that is inverse squared."""
+    keyword = "LightFalloff" if 1 == version else "LightFalloffType"
+    for number, falloff in enumerate(falloffs):
+        x = read(tmp_path, "AddLight", f"{keyword} {number}", version=version)
+        assert x.lights[0].falloff == falloff
+    assert read(tmp_path, "AddLight", version=version).lights[0].falloff is None
+
+
 def test_plugins_and_blocks(tmp_path):
     x = read(
         tmp_path,
